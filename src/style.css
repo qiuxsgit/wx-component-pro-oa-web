@@ -1,0 +1,9 @@
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+.workbench { min-width: 1120px; min-height: 100vh; }
+.workbench .top { height: 54px; line-height: 54px; padding: 0 24px; display: flex; justify-content: space-between; background: white; border-bottom: 1px solid #e8eaf0; }
+.workbench .content { padding: 20px 24px; background: #f7f8fa; }
+
+.workbench .navigation { border-right: 1px solid #e8eaf0; }
+.workbench .account-picker { width: calc(100% - 24px); margin: 12px; }
+
+.workbench .page-heading { display: flex; align-items: baseline; justify-content: space-between; }

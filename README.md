@@ -10,4 +10,17 @@
 
 登录、用户管理、工作空间、成员和微信账号管理统一由服务商提供。公众号页面沿用服务商会话凭证和当前工作空间的成员权限，不设独立注册、登录或用户管理页面。双向服务鉴权由后端负责，详见工作区 `docs/oa-integration.md`。
 
-当前仅完成仓库初始化。上述页面仍由 `wx-component-pro-console` 提供。迁移入口见工作区 `docs/code-map/oa.md`，开发约定见 [CLAUDE.md](CLAUDE.md)。
+首版从微信工作台账号详情进入，提供账号切换、开放接口访问密钥和接入文档。表中的历史运营页面仍在原微信工作台。生产环境通过 `/oa/` 同源托管，与工作台共享服务商会话，不在浏览器保存会话凭证或一次性 AccessSecret。
+
+Node 24 和 pnpm：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
+
+`pnpm dev` 支持页面开发；会话和接口需要按照工作区 `docs/oa-deployment.md` 配置同源代理。开发约定见 [CLAUDE.md](CLAUDE.md)。

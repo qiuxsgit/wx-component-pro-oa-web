@@ -1,0 +1,16 @@
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+
+    location /oa/assets/ {
+        try_files $uri =404;
+    }
+
+    location /oa/ {
+        try_files $uri /oa/index.html;
+    }
+
+    location / {
+        return 404;
+    }
+}
