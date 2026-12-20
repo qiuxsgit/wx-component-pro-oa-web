@@ -10,7 +10,5 @@ server {
         try_files $uri /oa/index.html;
     }
 
-    location / {
-        return 404;
-    }
+    include /etc/nginx/oa-standalone.inc;
 }

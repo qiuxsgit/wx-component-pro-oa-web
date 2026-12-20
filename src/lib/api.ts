@@ -1,4 +1,4 @@
-import type { Target } from '../routes'
+import { standaloneSite, type Target } from '../routes'
 
 export type Operator = {
   operator_id: string
@@ -27,5 +27,6 @@ export async function oaAPI<T>(target: Target, path: `/${string}`, options: Requ
 }
 
 export function loginPath(target: Target): string {
-  return `/oa-entry?${new URLSearchParams({ tid: target.tid, appid: target.appid, page: target.page })}`
+  const path = standaloneSite ? '/api/oa/v1/handoff/start' : '/oa-entry'
+  return `${path}?${new URLSearchParams({ tid: target.tid, appid: target.appid, page: target.page })}`
 }

@@ -7,4 +7,5 @@ RUN pnpm build
 
 FROM nginx:alpine
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY docker/standalone.conf /etc/nginx/oa-standalone.inc
 COPY --from=build /app/dist/ /usr/share/nginx/html/oa/

@@ -1,14 +1,14 @@
 import { Alert, Button, Layout, Menu, Select, Spin, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { APIError, loginPath, oaAPI, type Operator } from './lib/api'
-import { oaPath, parseRoute, type Target } from './routes'
+import { consolePath, standaloneSite, oaPath, parseRoute, shouldStartHandoff, type Target } from './routes'
 import { AccessKeys } from './pages/AccessKeys'
 import { Docs } from './pages/Docs'
 
 export function Workbench() {
   const target = parseRoute(window.location.pathname)
   if (!target) return <Layout className="workbench">
-    <Layout.Header className="top"><strong>公众号工作台</strong><a href="/">返回微信工作台</a></Layout.Header>
+    <Layout.Header className="top"><strong>公众号工作台</strong><a href={consolePath()}>返回微信工作台</a></Layout.Header>
     <Layout.Content className="content"><Alert type="info" showIcon title="请从微信工作台的公众号账号详情进入" /></Layout.Content>
   </Layout>
   return <AccountWorkspace key={oaPath(target)} target={target} />
@@ -24,11 +24,18 @@ function AccountWorkspace({ target }: { target: Target }) {
   useEffect(() => {
     const ctrl = new AbortController()
     void oaAPI<Operator>(target, '/context', { signal: ctrl.signal }).then(value => {
-      if (!ctrl.signal.aborted) setResult(value)
+      if (ctrl.signal.aborted) return
+      if (standaloneSite && !shouldStartHandoff(window.location.search)) {
+        window.history.replaceState(null, '', oaPath(target))
+      }
+      setResult(value)
     }).catch((cause: unknown) => {
       if (ctrl.signal.aborted) return
-      if (cause instanceof APIError && cause.status === 401) window.location.replace(loginPath(target))
-      else setResult(cause instanceof Error ? cause : new Error('暂时无法读取公众号权限。'))
+      if (cause instanceof APIError && cause.status === 401) {
+        if (standaloneSite && !shouldStartHandoff(window.location.search)) {
+          setResult(new APIError(401, '未能保存登录状态，请确认浏览器允许 Cookie 后重试。'))
+        } else window.location.replace(loginPath(target))
+      } else setResult(cause instanceof Error ? cause : new Error('暂时无法读取公众号权限。'))
     })
     return () => ctrl.abort()
   }, [target, revision])
@@ -61,9 +68,9 @@ function AccountWorkspace({ target }: { target: Target }) {
   }
 
   return <Layout className="workbench">
-    <Layout.Header className="top"><strong>公众号工作台</strong><a href={`/tenants/${target.tid}/authorizers/${target.appid}`}>返回微信工作台</a></Layout.Header>
+    <Layout.Header className="top"><strong>公众号工作台</strong><a href={consolePath(target)}>返回微信工作台</a></Layout.Header>
     {result instanceof Error ? <Layout.Content className="content"><Alert type="error" showIcon title={result instanceof APIError ? result.message : '暂时无法读取公众号权限。'}
-      action={<Button onClick={() => window.location.reload()}>重试</Button>} /></Layout.Content>
+      action={<Button onClick={() => result instanceof APIError && result.status === 401 ? window.location.replace(loginPath(target)) : window.location.reload()}>重试</Button>} /></Layout.Content>
       : !result ? <Layout.Content className="content"><Spin description="正在核验公众号权限" /></Layout.Content>
         : !account ? <Layout.Content className="content"><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Layout.Content>
           : <Layout>
