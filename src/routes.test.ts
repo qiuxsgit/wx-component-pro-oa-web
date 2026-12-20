@@ -31,3 +31,12 @@ it('返回微信工作台使用服务端解析的目标，不拼接外部地址'
   expect(consolePath(undefined, true)).toBe('/api/oa/v1/handoff/console')
   expect(consolePath(target, false)).toBe('/tenants/42/authorizers/wx_a')
 })
+
+it.each(['content', 'editor', 'menu', 'auto-reply'] as const)('兼容独立和同源的运营栏目 %s', page => {
+  const target = { tid: '9223372036854775807', appid: 'wx_a', page }
+  for (const standalone of [true, false]) {
+    const path = (standalone ? '' : '/oa') + '/tenants/9223372036854775807/authorizers/wx_a/' + page
+    expect(oaPath(target, standalone)).toBe(path)
+    expect(parseRoute(path, standalone)).toEqual(target)
+  }
+})

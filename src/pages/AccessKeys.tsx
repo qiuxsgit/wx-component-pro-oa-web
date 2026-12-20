@@ -1,8 +1,9 @@
+import { PlusOutlined } from '@ant-design/icons'
 import { Alert, Button, Checkbox, DatePicker, Form, Input, Modal, Space, Table, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { createAccessKey, type Credentials } from '../lib/accessKeys'
-import { APIError, loginPath, oaAPI } from '../lib/api'
-import type { Target } from '../routes'
+import { ApiError, oaAPI } from '../lib/api'
+import { loginPath, type Target } from '../routes'
 
 type Row = {
   id: string; name: string; access_key: string; oauth: boolean; jssdk: boolean;
@@ -14,6 +15,13 @@ type Values = {
 }
 
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+
+function keyStatus(row: Row) {
+  if (row.revoked_at) return <span className="status-dot">已吊销</span>
+  if (row.bindingChanged) return <span className="status-dot warning">归属已变更</span>
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) return <span className="status-dot warning">已过期</span>
+  return <span className="status-dot active">有效</span>
+}
 
 export function AccessKeys({ target, accountName }: { target: Target; accountName: string }) {
   const [rows, setRows] = useState<Row[]>([])
@@ -40,16 +48,16 @@ export function AccessKeys({ target, accountName }: { target: Target; accountNam
       }
     }).catch((cause: unknown) => {
       if (ctrl.signal.aborted) return
-      if (cause instanceof APIError && cause.status === 401) window.location.replace(loginPath({ tid, appid, page }))
-      else setError(cause instanceof APIError ? cause.message : '暂时无法读取访问密钥。')
+      if (cause instanceof ApiError && cause.code === 401) window.location.replace(loginPath({ tid, appid, page }))
+      else setError(cause instanceof ApiError ? cause.message : '暂时无法读取访问密钥。')
     }).finally(() => { if (!ctrl.signal.aborted) setLoading(false) })
     return () => ctrl.abort()
   }, [tid, appid, page, revision])
 
   function refresh() { setLoading(true); setError(''); setRevision(rev => rev + 1) }
   function report(cause: unknown) {
-    if (cause instanceof APIError && cause.status === 401) window.location.replace(loginPath(target))
-    else if (cause instanceof APIError && cause.status === 400) setFeedback('请核对权限、HTTPS 回调地址、页面来源和有效期。')
+    if (cause instanceof ApiError && cause.code === 401) window.location.replace(loginPath(target))
+    else if (cause instanceof ApiError && cause.code === 400) setFeedback('请核对权限、HTTPS 回调地址、页面来源和有效期。')
     else setFeedback(cause instanceof Error ? cause.message : '操作失败，请稍后重试。')
   }
   async function save(input: Values) {
@@ -82,23 +90,28 @@ export function AccessKeys({ target, accountName }: { target: Target; accountNam
   }
 
   return <>
-    <div className="page-heading"><Typography.Title level={3}>访问密钥</Typography.Title><Button type="primary" onClick={() => {
-      setFeedback(''); form.resetFields(); setDialog('create')
-    }}>创建密钥</Button></div>
-    <p>当前公众号：{accountName} · <Typography.Text copyable>{target.appid}</Typography.Text></p>
+    <div className="page-heading">
+      <div>
+        <h1>访问密钥</h1>
+        <p className="subtle">{accountName} · <Typography.Text className="mono" copyable>{target.appid}</Typography.Text></p>
+      </div>
+      <Button type="primary" icon={<PlusOutlined />} onClick={() => {
+        setFeedback(''); form.resetFields(); setDialog('create')
+      }}>创建密钥</Button>
+    </div>
     {error && <Alert type="error" showIcon title={error} action={<Button onClick={refresh}>重试</Button>} />}
-    {!error && <Table<Row> rowKey="id" loading={loading} dataSource={rows} locale={{ emptyText: '尚未创建访问密钥' }}
+    {!error && <Table<Row> className="table-panel" size="small" tableLayout="fixed" rowKey="id" loading={loading} dataSource={rows} locale={{ emptyText: '尚未创建访问密钥' }}
       pagination={{ ...paging, onChange: (current, pageSize) => setPaging({ current, pageSize }) }} columns={[
         { title: '序号', width: 72, render: (_, __, i) => (paging.current - 1) * paging.pageSize + i + 1 },
-        { title: '用途', dataIndex: 'name' },
-        { title: 'AccessKey', render: (_, row) => <Typography.Text copyable>{row.access_key}</Typography.Text> },
-        { title: '权限与范围', render: (_, row) => <Space orientation="vertical" size={2}>
+        { title: '用途', width: '15%', dataIndex: 'name' },
+        { title: 'AccessKey', width: '23%', render: (_, row) => <Typography.Text className="mono" copyable>{row.access_key}</Typography.Text> },
+        { title: '权限与范围', render: (_, row) => <div className="key-scope">
           {row.oauth && <span>网页授权 · {row.callback_url}</span>}
           {row.jssdk && <span>JS-SDK · {row.allowed_origins.join('、')}</span>}
-        </Space> },
-        { title: '有效期', render: (_, row) => row.expires_at ? date.format(new Date(row.expires_at)) : '永久有效' },
-        { title: '状态', render: (_, row) => row.revoked_at ? '已吊销' : row.bindingChanged ? '归属已变更' : row.expires_at && Date.parse(row.expires_at) <= Date.now() ? '已过期' : '有效' },
-        { title: '操作', render: (_, row) => row.revoked_at ? '—' : <Button type="link" danger onClick={() => { setFeedback(''); setDialog(row) }}>吊销</Button> },
+        </div> },
+        { title: '有效期', width: 118, render: (_, row) => row.expires_at ? date.format(new Date(row.expires_at)) : '永久有效' },
+        { title: '状态', width: 108, render: (_, row) => keyStatus(row) },
+        { title: '操作', width: 72, render: (_, row) => row.revoked_at ? '—' : <Button size="small" type="link" danger onClick={() => { setFeedback(''); setDialog(row) }}>吊销</Button> },
       ]} />}
     <Modal centered open={dialog === 'create'} title="创建访问密钥" okText="创建密钥" cancelText="取消"
       confirmLoading={busy} onOk={() => form.submit()} onCancel={() => { if (!busy) setDialog(undefined) }}>
@@ -128,9 +141,9 @@ export function AccessKeys({ target, accountName }: { target: Target; accountNam
     <Modal centered open={!!credentials} title="请保存访问密钥" cancelButtonProps={{ style: { display: 'none' } }}
       okText="已保存" closable={false} mask={{ closable: false }} keyboard={false} onOk={() => setCredentials(undefined)}>
       <Alert type="warning" showIcon title="AccessSecret 仅显示一次。请在接入方后端安全保管，不要放入网页。" />
-      {credentials && <dl>
-        <dt>AccessKey</dt><dd><Typography.Text copyable>{credentials.access_key}</Typography.Text></dd>
-        <dt>AccessSecret</dt><dd><Typography.Text copyable>{credentials.access_secret}</Typography.Text></dd>
+      {credentials && <dl className="credentials">
+        <dt>AccessKey</dt><dd><Typography.Text className="mono" copyable>{credentials.access_key}</Typography.Text></dd>
+        <dt>AccessSecret</dt><dd><Typography.Text className="mono" copyable>{credentials.access_secret}</Typography.Text></dd>
       </dl>}
     </Modal>
   </>
