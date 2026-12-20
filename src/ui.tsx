@@ -1,6 +1,12 @@
 import { Alert, Button, Spin, Typography } from 'antd'
+import { useLinkClickHandler } from 'react-router-dom'
 import { ApiError, errorText } from './lib/api'
 import { wechatType, type WeChatAccount } from './lib/model'
+
+export function RouteButton({ to, children, type }: { to: string; children: string; type?: 'primary' }) {
+  const follow = useLinkClickHandler(to)
+  return <Button type={type} href={to} onClick={follow}>{children}</Button>
+}
 
 export function RequestError({ error, retry }: { error: unknown; retry?: () => void }) {
   const unavailable = error instanceof ApiError && error.code === 404
@@ -8,7 +14,7 @@ export function RequestError({ error, retry }: { error: unknown; retry?: () => v
     action={retry && <Button size="small" onClick={retry}>重试</Button>} />
 }
 
-export function Loading() { return <div className="loading"><Spin /></div> }
+export function Loading() { return <div className="loading"><Spin delay={200} /></div> }
 
 export function WeChatAccountHeading({ account }: { account: WeChatAccount }) {
   const name = account.nick_name || account.appid

@@ -3,8 +3,9 @@ import {
   FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, WechatOutlined,
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { RouteButton } from './ui'
 import { Operations } from './pages/Operations'
 import { ApiError, oaAPI, type Operator } from './lib/api'
 import { consolePath, loginPath, resumePath, standaloneSite, oaPath, parseRoute, shouldStartHandoff, switchedPath, type Target } from './routes'
@@ -15,7 +16,7 @@ export function Workbench() {
   const { pathname } = useLocation()
   const target = useMemo(() => parseRoute(pathname), [pathname])
   if (!target) return <Entry><Alert type="info" showIcon title="请从微信工作台的公众号账号详情进入" /></Entry>
-  return <AccountWorkspace key={oaPath(target)} target={target} />
+  return <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} />
 }
 
 function AccountWorkspace({ target }: { target: Target }) {
@@ -26,12 +27,14 @@ function AccountWorkspace({ target }: { target: Target }) {
   const [revision, setRevision] = useState(0)
   const switchRequest = useRef<AbortController | null>(null)
   useEffect(() => () => switchRequest.current?.abort(), [])
+  // 同一账号切换栏目只替换内容，首次进入和恢复焦点时核验会话。
+  const currentTarget = useEffectEvent(() => target)
   useEffect(() => {
     const ctrl = new AbortController()
-    void oaAPI<Operator>(target, '/context', { signal: ctrl.signal }).then(value => {
+    void oaAPI<Operator>(currentTarget(), '/context', { signal: ctrl.signal }).then(value => {
       if (ctrl.signal.aborted) return
       if (standaloneSite && !shouldStartHandoff(window.location.search)) {
-        void navigate(resumePath(target, window.location.search), { replace: true })
+        void navigate(resumePath(currentTarget(), window.location.search), { replace: true })
       }
       setResult(value)
     }).catch((cause: unknown) => {
@@ -39,11 +42,20 @@ function AccountWorkspace({ target }: { target: Target }) {
       if (cause instanceof ApiError && cause.code === 401) {
         if (standaloneSite && !shouldStartHandoff(window.location.search)) {
           setResult(new ApiError('未能保存登录状态，请确认浏览器允许 Cookie 后重试。', 401))
-        } else window.location.replace(loginPath(target))
-      } else setResult(cause instanceof Error ? cause : new Error('暂时无法读取公众号权限。'))
+        } else window.location.replace(loginPath(currentTarget()))
+        return
+      }
+      const denied = cause instanceof ApiError && [403, 404].includes(cause.code)
+      const error = cause instanceof Error ? cause : new Error('暂时无法读取公众号权限。')
+      setResult(previous => !previous || previous instanceof Error || denied ? error : previous)
     })
     return () => ctrl.abort()
-  }, [target, revision, navigate])
+  }, [revision, navigate])
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1)
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [])
 
   async function switchAccount(appid: string) {
     if (switchRequest.current || appid === target.appid) return
@@ -70,12 +82,12 @@ function AccountWorkspace({ target }: { target: Target }) {
     }
   }
 
-  if (!result) return <Entry target={target}><Spin /> 正在核验公众号权限</Entry>
+  if (!result) return <Entry target={target}><Spin delay={200} description="正在核验公众号权限" /></Entry>
   if (result instanceof Error) return <Entry target={target}>
     <Alert type="error" showIcon title={result instanceof ApiError ? result.message : '暂时无法读取公众号权限。'}
       action={<Button onClick={() => result instanceof ApiError && result.code === 401 ? window.location.replace(loginPath(target)) : window.location.reload()}>重试</Button>} />
   </Entry>
-  return <Workspace target={target} operator={result} switching={switching} switchError={switchError} onSwitch={switchAccount} />
+  return <Workspace key={result.operator_id} target={target} operator={result} switching={switching} switchError={switchError} onSwitch={switchAccount} />
 }
 
 function Brand() {
@@ -167,14 +179,14 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
         <section className="panel">
           {operations.map(page => <div className="settings-row" key={page}>
             <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
-            <Button href={oaPath({ ...target, page })}>进入{pages[page].title}</Button>
+            <RouteButton to={oaPath({ ...target, page })}>{`进入${pages[page].title}`}</RouteButton>
           </div>)}
         </section>
         <h2 className="settings-heading">开放接口</h2>
         <section className="panel">
           {tools.map(page => <div className="settings-row" key={page}>
             <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
-            <Button href={oaPath({ ...target, page })}>{page === 'docs' ? '查看文档' : '管理密钥'}</Button>
+            <RouteButton to={oaPath({ ...target, page })}>{page === 'docs' ? '查看文档' : '管理密钥'}</RouteButton>
           </div>)}
         </section>
       </>}

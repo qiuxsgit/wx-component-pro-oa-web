@@ -9,7 +9,7 @@ import { authorizerPath, type WeChatAccount, type WorkspaceDetail } from '../../
 import type { ChatSettingsChange } from '../../lib/officialAi'
 import { commentSetting, contentPagePath, contentPath, dateText, draftAssetURL, draftEditorPath, notifyContent, platformDraftEditorPath, platformDraftPath, previewCover, safeExternalURL, uploadContentFile, uploadDraftAsset, type Article, type Capabilities, type CommentSetting, type Draft, type PlatformDraft, type PublishJob } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
-import { Loading, RequestError, WeChatAccountHeading } from '../../ui'
+import { Loading, RequestError, RouteButton, WeChatAccountHeading } from '../../ui'
 import { WorkspaceCredits } from '../../WorkspaceCredits'
 import { notifyWorkspaceCredits } from '../../lib/workspaceCredits'
 import { ArticleCard, ArticlePreview, ExternalLink } from './ArticleDetail'
@@ -53,7 +53,7 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
     available && mediaID ? contentDetail(path, 'drafts', mediaID) : null
   const [draft, retryDraft] = useRequest<Draft | PlatformDraft>(draftPath, { keepData: true })
 
-  const back = <Button href={`${contentPagePath(path)}?view=drafts`}>返回草稿箱</Button>
+  const back = <RouteButton to={`${contentPagePath(path)}?view=drafts`}>返回草稿箱</RouteButton>
   const gate = (child: React.ReactNode) => <main className="oa-editor-gate">{child}{back}</main>
   if (!canManage && !draftID) return gate(<Alert type="warning" showIcon title="你没有编辑公众号草稿的权限" />)
   if (account.status === 'error') return gate(<RequestError error={account.error} retry={retryAccount} />)
@@ -64,7 +64,7 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
   if (draftPath && draft.status === 'error') return gate(<RequestError error={draft.error} retry={retryDraft} />)
   const initialDraft = draftPath && draft.status === 'success' ? draft.data : undefined
   if (!platform && initialDraft && 'platform_draft_id' in initialDraft && initialDraft.platform_draft_id) {
-    return gate(<Button type="primary" href={platformDraftEditorPath(path, initialDraft.platform_draft_id)}>打开平台稿</Button>)
+    return gate(<RouteButton type="primary" to={platformDraftEditorPath(path, initialDraft.platform_draft_id)}>打开平台稿</RouteButton>)
   }
   const capabilities = caps.status === 'success' ? caps.data : undefined
   return <DraftWorkspace key={`${path}/${draftID ?? mediaID ?? 'new'}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
