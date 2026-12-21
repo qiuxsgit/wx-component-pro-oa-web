@@ -28,3 +28,7 @@ pnpm build
 ```
 
 `pnpm dev` 支持页面开发；会话和接口需要按照工作区 `docs/oa-deployment.md` 配置同源代理。开发约定见 [CLAUDE.md](CLAUDE.md)。
+
+## 许可证
+
+[AGPL-3.0-only](LICENSE)
