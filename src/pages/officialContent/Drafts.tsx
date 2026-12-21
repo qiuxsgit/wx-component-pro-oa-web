@@ -1,5 +1,5 @@
 import { ExportOutlined } from '@ant-design/icons'
-import { Button, Modal, Space } from 'antd'
+import { Button, Modal, Space, Tag } from 'antd'
 import { useState } from 'react'
 import { api, type ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
@@ -23,13 +23,14 @@ export function Drafts({ path, canManage, canPublish, account, showRecords }: {
     <div className="oa-toolbar"><h2>微信草稿</h2><Button onClick={reload}>刷新</Button></div>
     <ContentList result={result} reload={reload} empty="暂无草稿" page={page} setPage={setPage}>{items =>
       <ArticleGroups path={path} items={items} actions={draft => <Space size={4} wrap>
+        {draft.platform_draft_id && <Tag color={draft.platform_current ? 'processing' : undefined}>{draft.platform_current ? '当前关联' : '历史关联'}</Tag>}
         <Button size="small" onClick={() => setSelection({ draft, action: 'view' })}>查看</Button>
         {draft.platform_draft_id ? <Button size="small" href={platformDraftEditorPath(path, draft.platform_draft_id)} target="_blank" rel="noopener">打开平台稿</Button> : <>
           {canManage && <Button size="small" href={draftEditorPath(path, draft.media_id)} target="_blank" rel="noopener" icon={<ExportOutlined aria-hidden />}>编辑</Button>}
           {canManage && <Button size="small" onClick={() => setSelection({ draft, action: 'copy' })}>复制为平台稿</Button>}
           {canPublish && <Button size="small" type="primary" onClick={() => setSelection({ draft, action: 'publish' })}>发布</Button>}
-          {canManage && <Button size="small" type="text" danger onClick={() => setSelection({ draft, action: 'delete' })}>删除</Button>}
         </>}
+        {canManage && <Button size="small" type="text" danger onClick={() => setSelection({ draft, action: 'delete' })}>删除</Button>}
       </Space>} />}
     </ContentList>
     {selection?.action === 'copy' && <CopyDraftDialog path={path} id={selection.draft.media_id} legacy onClose={() => setSelection(undefined)} />}
@@ -52,11 +53,18 @@ function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRec
   </Modal>
   const current = { ...draft, ...result.data }
   if (action === 'view') return <ArticleDetail path={path} kind="草稿" item={current} account={account} onClose={onClose} />
-  if (action === 'delete') return <ConfirmAction title="删除整组草稿" okText="删除草稿" danger onClose={onClose}
+  if (action === 'delete') return <ConfirmAction title="删除微信草稿" okText="删除草稿" danger onClose={onClose}
     run={async () => {
       await api(contentQuery(`${path}/drafts`, { media_id: draft.media_id, revision: current.revision ?? '' }), { method: 'DELETE' })
       onDeleted(); notifyContent(path, 'wechat-drafts')
-    }}><p>此操作会从微信草稿箱删除本组 {current.articles.length} 篇文章。</p></ConfirmAction>
+      if (current.platform_draft_id) notifyContent(path, 'drafts')
+    }}>
+    <p>将从「{account.nick_name || account.appid}」的微信草稿箱删除本组 {current.articles.length} 篇文章。</p>
+    <ul className="oa-publish-titles">{current.articles.map((article, index) => <li key={index}>{article.title || '未命名文章'}</li>)}</ul>
+    {current.platform_draft_id && <p>{current.platform_current
+      ? '平台原稿会保留，删除后需重新推送才能发布。'
+      : '这是历史关联的微信草稿，删除不会影响平台原稿和当前关联。'}</p>}
+  </ConfirmAction>
   return <ConfirmAction title="发布图文" okText="提交微信发布" onClose={onClose} run={async () => {
     const job = await api<PublishJob>(`${path}/publish-jobs`, { method: 'POST', body: { media_id: draft.media_id, revision: current.revision } })
     notifyContent(path, 'records'); notifyContent(path, 'wechat-drafts'); showRecords(job.id)

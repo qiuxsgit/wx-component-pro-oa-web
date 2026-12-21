@@ -51,6 +51,7 @@ export interface Draft extends ContentItem {
   revision?: string
   articles: Article[]
   platform_draft_id?: string
+  platform_current?: boolean
 }
 
 export interface PlatformDraft extends ContentItem {
@@ -112,7 +113,7 @@ export const wechatDraftStatus: Record<string, { label: string; color?: string }
   draft: { label: '微信草稿' }, pushed: { label: '微信草稿' }, synced: { label: '微信草稿' },
   pushing: { label: '推送中', color: 'processing' }, pending: { label: '待核对', color: 'warning' },
   unknown: { label: '待核对', color: 'warning' }, partial: { label: '内容不一致', color: 'warning' },
-  conflict: { label: '微信端有改动', color: 'warning' }, missing: { label: '微信草稿不可用', color: 'warning' },
+  conflict: { label: '推送冲突', color: 'warning' }, missing: { label: '微信草稿不可用', color: 'warning' },
   publishing: { label: '发布中', color: 'processing' }, published: { label: '已发布', color: 'success' },
   publish_unknown: { label: '发布待核对', color: 'warning' }, publish_failed: { label: '发布失败', color: 'error' },
   failed: { label: '推送失败', color: 'error' },

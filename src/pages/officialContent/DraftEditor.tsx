@@ -480,9 +480,10 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     if (!platformDraft) return
     setPushing(true)
     setNotice('')
+    setFailure('')
     try {
       const saved = await api<PlatformDraft>(`${platformDraftPath(path, platformDraft.id)}/push`, {
-        method: 'POST', body: { revision: platformDraft.revision, ...(wechatState === 'conflict' ? { force_new: true } : {}) },
+        method: 'POST', body: { revision: platformDraft.revision },
       })
       setBase(saved)
       notifyContent(path, 'drafts')
@@ -490,7 +491,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       const failed = saved.articles.findIndex(article => article.id && article.id === saved.failed_article_id)
       if (failed >= 0 && failed !== index) switchTo(failed, entries)
       if (saved.push_error) setFailure(saved.push_error)
-      if (platformDraftState(saved).pushed) setNotice('已推送到微信草稿箱')
+      if (saved.wechat_state === 'pushed' && platformDraftState(saved).pushed) setNotice('已推送到微信草稿箱')
     } finally { setPushing(false) }
   }
 
@@ -698,6 +699,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
         </section>
         {platform && <div className="oa-draft-sync">
           <h2><WechatOutlined aria-hidden />微信草稿箱 <span>{pushed && !dirty ? '已推送' : '未推送'}</span></h2>
+          {platformDraft?.wechat_media_id && <Link to={`${contentPagePath(path)}?view=wechat-drafts`} target="_blank" rel="noopener">查看微信草稿</Link>}
           {platformDraft?.last_pushed_at && <span>最近推送 <span>{dateText(platformDraft.last_pushed_at)}</span></span>}
           {wechatState && <span>微信端 <WechatDraftStatus state={wechatState} /></span>}
           {!canPush && canManage && !locked && <p className="subtle">微信草稿权限就绪后即可推送。</p>}
@@ -705,7 +707,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
           <ExternalLink url={entry.article.article_url}>打开微信文章</ExternalLink>
           {canManage && platformDraft && <Button size="small" onClick={() => setCopy(true)}>复制为新草稿</Button>}
           {canPush && canManage && needsPushReview && <Button size="small" onClick={() => { setResolvedMediaID(''); setResolve(true) }}>核对推送</Button>}
-          {platformDraft && ['pushing', 'publishing', 'publish_unknown', 'pending', 'unknown'].includes(wechatState ?? '') &&
+          {platformDraft && (platformDraft.wechat_media_id || ['pushing', 'publishing', 'publish_unknown', 'pending', 'unknown'].includes(wechatState ?? '')) &&
             <Button size="small" disabled={saving || pushing} onClick={() => go('reload')}>刷新状态</Button>}
         </div>}
       </aside>
@@ -825,7 +827,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       <p>{platform ? `下一次保存时将从平台草稿移除第 ${removeIndex + 1} 篇文章。` : `第 ${removeIndex + 1} 篇文章的内容将丢失。`}</p>
     </Modal>}
     {platformDraft && copy && <CopyDraftDialog path={path} id={platformDraft.id} onClose={() => setCopy(false)} />}
-    {push && <ConfirmAction title={wechatState === 'conflict' ? '推送为新的微信草稿' : '推送到微信草稿箱'} okText="确认推送"
+    {push && <ConfirmAction title={platformDraft?.wechat_media_id ? '更新微信草稿' : '推送到微信草稿箱'} okText="确认推送"
       onClose={() => setPush(false)} run={sendToWechat}>
       <p>将当前保存版本推送到「{account.nick_name || account.appid}」的微信草稿箱。</p>
       <ul className="oa-publish-titles">{base?.articles.map((article, i) => <li key={i}>{article.title || '未命名文章'}</li>)}</ul>
