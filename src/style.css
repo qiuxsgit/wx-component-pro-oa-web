@@ -27,34 +27,56 @@ h2 { font-size: 16px; font-weight: 600; line-height: 24px; }
   grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 10px; min-width: 0;
   height: 54px; padding: 0 24px 0 18px; border-bottom: 1px solid var(--line);
 }
-.divider { height: 20px; margin-inline: 2px; border-inline-start: 1px solid var(--line); }
-.top-bar .account-switch { gap: 8px; padding-inline: 7px 9px; font-size: 13px; font-weight: 600; }
+.top-bar-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.top-bar .top-bar-menu-trigger { height: 34px; gap: 8px; padding-block: 0; font-size: 13px; font-weight: 600; }
+.top-bar-caret { flex: none; margin-inline-start: 2px; color: var(--ant-color-text-secondary); font-size: 10px; }
+.top-bar-divider { height: 20px; margin-inline: 2px; border-inline-start: 1px solid var(--ant-color-border-secondary); }
+.top-bar .top-bar-account-trigger { padding-inline: 5px 7px; }
+.top-bar .top-bar-account-trigger[aria-expanded="true"] { background: var(--ant-color-fill-tertiary); }
+.account-identity { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.account-identity .account-identity-avatar { flex: none; background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text-active); font-weight: 650; }
+.account-identity-text { display: grid; line-height: 1.15; text-align: left; }
+.account-identity-text strong { max-width: 118px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.account-identity-phone { color: var(--muted); font-size: 11px; line-height: 1.25; font-weight: 400; font-variant-numeric: tabular-nums; }
+.top-bar .notification-trigger { width: 34px; height: 34px; padding: 0; color: var(--ant-color-text-secondary); }
+.top-bar .notification-trigger .anticon { font-size: 16px; }
+.top-bar-popup { min-width: 208px; padding: 4px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--paper); box-shadow: var(--ant-box-shadow-secondary); }
+.top-bar-popup .ant-dropdown-menu.ant-dropdown-menu-root { padding: 0; box-shadow: none; }
+.top-bar-popup-identity { margin-bottom: 4px; padding: 6px 8px 9px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.account-switch { display: grid; grid-template-columns: 40px auto; align-items: center; padding-inline: 7px; }
+.account-switch .account-trigger { grid-column: 2; grid-row: 1; justify-self: start; height: 20px; padding: 0; border: 0; gap: 8px; font-size: 14px; font-weight: 600; }
+.account-switch .avatar { grid-column: 1; grid-row: 1 / 3; }
+.account-switch .wechat-account-heading-id { grid-column: 2; line-height: 16px; }
 .account-name { max-width: 176px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar {
-  display: grid; place-items: center; flex: none; width: 24px; height: 24px;
-  border-radius: 6px; color: var(--focus); background: #eef3ff; font-weight: 650;
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; object-fit: cover;
+  border: 1px solid var(--line); border-radius: 7px; color: var(--ant-color-primary-text); background: var(--ant-color-primary-bg); font-weight: 650;
 }
 .account-option { display: grid; min-width: 208px; max-width: 300px; overflow-wrap: anywhere; padding-block: 2px; }
 .account-option small { color: var(--muted); }
-.top-bar .caret, .account-switch .anticon-down { color: var(--muted); font-size: 10px; }
-.workspace-route { font-size: 13px; font-weight: 550; }
-.back-link { margin-left: auto; }
+.workspace-route { font-size: 13px; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.top-bar .back-link { margin-left: auto; }
 
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 15px; font-weight: 650; white-space: nowrap; }
+.brand img { flex: none; object-fit: contain; }
+.brand span { overflow: hidden; text-overflow: ellipsis; }
 #sidebar {
-  position: sticky; top: 0; grid-row: 1 / -1; grid-column: 1; height: 100vh;
-  background: var(--sidebar); border-right: 1px solid var(--line); padding: 0 12px;
+  position: sticky; top: 0; grid-row: 1 / -1; grid-column: 1; height: 100vh; display: flex; flex-direction: column;
+  background: var(--sidebar); border-right: 1px solid var(--line); padding: 0 12px 12px;
 }
-.brand { height: 54px; display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 650; }
-#sidebar .brand { padding: 0 10px; }
-.brand .anticon { font-size: 24px; color: var(--focus); }
-#sidebar nav { max-height: calc(100vh - 54px); overflow-y: auto; scrollbar-width: thin; }
+#sidebar[hidden] { display: none; }
+#sidebar > .brand { height: 54px; padding: 0 10px; flex: none; font-size: 16px; }
+#sidebar nav { flex: 1; overflow-y: auto; scrollbar-width: thin; }
+#sidebar :is(.back-link, .follow-wechat) { flex: none; justify-content: flex-start; height: 36px; margin-top: 8px; padding-inline: 12px; }
+.follow-wechat-content { display: grid; justify-items: center; text-align: center; gap: 12px; padding-top: 8px; overflow-wrap: anywhere; }
+.follow-wechat-content img { object-fit: contain; }
 .nav-group-label { color: var(--muted); font-size: 12px; padding: 10px 11px 4px; }
-#sidebar a {
+#sidebar nav a {
   display: flex; align-items: center; gap: 11px; height: 32px; margin: 2px 0; padding-inline: 12px;
   border-radius: 12px; color: inherit; text-decoration: none; outline-offset: -2px;
 }
-#sidebar a:hover { background: rgb(0 0 0 / 4%); }
-#sidebar a[aria-current] { background: #e8efff; color: var(--focus); font-weight: 600; }
+#sidebar nav a:hover { background: var(--ant-color-fill-tertiary); }
+#sidebar nav a[aria-current] { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
 
 .work-main { grid-column: 2; grid-row: 2; min-width: 0; padding: 20px 24px 32px; }
 .work-main > .ant-alert { margin-bottom: 12px; }

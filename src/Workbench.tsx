@@ -1,22 +1,25 @@
 import {
-  ArrowLeftOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
-  FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, WechatOutlined,
+  ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
+  FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { RouteButton } from './ui'
+import { AccountIdentity, Brand, BrandProvider, FollowWeChat, RouteButton, useBrand } from './ui'
+import { WorkspaceCredits } from './WorkspaceCredits'
 import { Operations } from './pages/Operations'
 import { ApiError, oaAPI, type Operator } from './lib/api'
-import { consolePath, loginPath, resumePath, standaloneSite, oaPath, parseRoute, shouldStartHandoff, switchedPath, type Target } from './routes'
+import { consolePath, consoleUserPath, loginPath, resumePath, standaloneSite, oaPath, parseRoute, shouldStartHandoff, switchedPath, type Target } from './routes'
 import { AccessKeys } from './pages/AccessKeys'
 import { Docs } from './pages/Docs'
 
 export function Workbench() {
   const { pathname } = useLocation()
   const target = useMemo(() => parseRoute(pathname), [pathname])
-  if (!target) return <Entry><Alert type="info" showIcon title="请从微信工作台的公众号账号详情进入" /></Entry>
-  return <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} />
+  return <BrandProvider>{target
+    ? <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} />
+    : <Entry><Alert type="info" showIcon title="请从微信工作台的公众号账号详情进入" /></Entry>}
+  </BrandProvider>
 }
 
 function AccountWorkspace({ target }: { target: Target }) {
@@ -90,8 +93,38 @@ function AccountWorkspace({ target }: { target: Target }) {
   return <Workspace key={result.operator_id} target={target} operator={result} switching={switching} switchError={switchError} onSwitch={switchAccount} />
 }
 
-function Brand() {
-  return <div className="brand"><WechatOutlined aria-hidden />公众号工作台</div>
+function AccountAvatar({ account }: { account: Operator['accounts'][number] }) {
+  const [failed, setFailed] = useState('')
+  return account.head_img && account.head_img !== failed
+    ? <img className="avatar" src={account.head_img} alt="" referrerPolicy="no-referrer" onError={() => setFailed(account.head_img)} />
+    : <span className="avatar" aria-hidden>{Array.from(account.name || account.appid)[0]}</span>
+}
+
+function UserActions({ target, operator }: { target: Target; operator: Operator }) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  return <div className="top-bar-actions">
+    <WorkspaceCredits workspaceId={target.tid} name={operator.workspace_name} />
+    <Button type="text" className="notification-trigger" icon={<BellOutlined aria-hidden />} aria-label="通知中心"
+      title="通知中心" href={consoleUserPath(target, 'notifications')} />
+    <span className="top-bar-divider" aria-hidden />
+    <Dropdown trigger={['click']} placement="bottomRight" autoFocus open={open} onOpenChange={setOpen}
+      popupRender={menu => <div className="top-bar-popup"><div className="top-bar-popup-identity"><AccountIdentity account={operator} /></div>{menu}</div>}
+      menu={{ items: [
+        { key: 'profile', icon: <SafetyOutlined aria-hidden />, label: <a href={consoleUserPath(target, 'profile')}>个人设置</a> },
+        { key: 'logout', icon: <LogoutOutlined aria-hidden />, label: <a href={consoleUserPath(target, 'logout')}>退出登录</a> },
+      ], onKeyDown: event => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        setOpen(false)
+        trigger.current?.focus()
+      } }}>
+      <Button ref={trigger} type="text" className="top-bar-menu-trigger top-bar-account-trigger"
+        aria-label="账号菜单" aria-haspopup="menu" aria-expanded={open}>
+        <AccountIdentity account={operator} /><DownOutlined className="top-bar-caret" aria-hidden />
+      </Button>
+    </Dropdown>
+  </div>
 }
 
 function BackLink({ target }: { target?: Target }) {
@@ -117,13 +150,13 @@ const pages = {
 export function Workspace({ target, operator, switching, switchError, onSwitch }: {
   target: Target; operator: Operator; switching: boolean; switchError: string; onSwitch: (appid: string) => void
 }) {
+  const { wechat } = useBrand()
   const [collapsed, setCollapsed] = useState(false)
   const account = operator.accounts.find(row => row.appid === target.appid)
   if (!account) return <Entry target={target}><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Entry>
 
   if (target.page === 'editor') return <Operations target={target} />
   const name = account.name || account.appid
-  const initial = Array.from(name)[0]
   const selected = target.page === 'access-keys' && !operator.can_manage_keys ? 'overview' : target.page
   const operations = ['content', 'menu', 'auto-reply'] as const
   const tools: ('access-keys' | 'docs')[] = operator.can_manage_keys ? ['access-keys', 'docs'] : ['docs']
@@ -137,21 +170,28 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
     <header className="top-bar">
       <Button type="text" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!collapsed} aria-controls="sidebar"
         icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />
-      <span className="divider" />
-      <Dropdown trigger={['click']} disabled={switching} menu={{
-        selectable: true, selectedKeys: [account.appid], onClick: ({ key }) => onSwitch(key),
-        items: operator.accounts.map(row => ({
-          key: row.appid,
-          label: <div className="account-option"><span>{row.name || row.appid} · {row.type}</span><small>{row.appid}</small></div>,
-        })),
-      }} styles={{ root: { maxHeight: 320, overflowY: 'auto' } }}>
-        <Button type="text" className="account-switch" aria-label={`切换公众号，当前为${name}`} aria-haspopup="menu"
-          title={`${name} · ${account.appid}`} loading={switching}>
-          <span className="avatar" aria-hidden>{initial}</span><span className="account-name">{name}</span><DownOutlined />
-        </Button>
-      </Dropdown>
-      <RightOutlined className="caret" /><span className="workspace-route">{pages[selected].title}</span>
-      <BackLink target={target} />
+      <span className="top-bar-divider" aria-hidden />
+      <div className="account-switch">
+        <AccountAvatar account={account} />
+        <Dropdown trigger={['click']} disabled={switching} menu={{
+          selectable: true, selectedKeys: [account.appid], onClick: ({ key }) => onSwitch(key),
+          items: operator.accounts.map(row => ({
+            key: row.appid, icon: <AccountAvatar account={row} />,
+            label: <div className="account-option"><span>{row.name || row.appid} · {row.type}</span><small>{row.appid}</small></div>,
+          })),
+        }} styles={{ root: { maxHeight: 320, overflowY: 'auto' } }}>
+          <Button type="text" className="account-trigger" aria-label={`切换公众号，当前为${name}`} aria-haspopup="menu"
+            title={`${name} · ${account.appid}`} loading={switching}>
+            <span className="account-name">{name}</span><DownOutlined className="top-bar-caret" />
+          </Button>
+        </Dropdown>
+        <div className="wechat-account-heading-id">
+          <span>{account.type}</span><span aria-hidden>·</span>
+          <Typography.Text copyable={{ text: account.appid, tooltips: ['复制', '已复制'] }}>{account.appid}</Typography.Text>
+        </div>
+      </div>
+      <RightOutlined className="top-bar-caret" /><span className="workspace-route">{pages[selected].title}</span>
+      <UserActions target={target} operator={operator} />
     </header>
     <aside id="sidebar" hidden={collapsed}>
       <Brand />
@@ -162,6 +202,8 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
         <div className="nav-group-label">开放接口</div>
         {tools.map(navLink)}
       </nav>
+      <BackLink target={target} />
+      <FollowWeChat wechat={wechat} />
     </aside>
     <main className="work-main">
       {switchError && <Alert type="error" showIcon title={switchError} />}
@@ -169,7 +211,7 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
       {selected === 'overview' && <>
         <div className="page-heading"><h1>账号概览</h1></div>
         <section className="panel account-info">
-          <span className="avatar" aria-hidden>{initial}</span>
+          <AccountAvatar account={account} />
           <div>
             <h2>{name} <Tag>{account.type}</Tag></h2>
             <div className="subtle">AppID <Typography.Text className="mono" copyable>{account.appid}</Typography.Text></div>

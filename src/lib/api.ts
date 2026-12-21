@@ -2,8 +2,19 @@ import { parseRoute, loginPath, type Target } from '../routes'
 
 export type Operator = {
   operator_id: string
+  nickname: string
+  phone_masked: string
+  workspace_name: string
   can_manage_keys: boolean
-  accounts: { appid: string; name: string; type: '公众号' | '服务号' }[]
+  accounts: { appid: string; name: string; head_img: string; type: '公众号' | '服务号' }[]
+}
+
+export async function getSiteBrand(signal: AbortSignal) {
+  const response = await fetch('/api/oa/v1/site', { signal, cache: 'no-store', credentials: 'omit' })
+  if (!response.ok) throw new Error('无法读取平台品牌')
+  return await response.json() as {
+    platform_name: string; icon_url: string; wechat_name: string; wechat_guide: string; wechat_qrcode_url: string
+  }
 }
 
 export class ApiError extends Error {

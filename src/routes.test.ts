@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { consolePath, oaPath, parseRoute, shouldStartHandoff } from './routes'
+import { consolePath, consoleUserPath, oaPath, parseRoute, shouldStartHandoff } from './routes'
 
 describe('公众号工作台路径', () => {
   it('保留完整工作空间 ID 并恢复栏目', () => {
@@ -40,3 +40,10 @@ it.each(['content', 'editor', 'menu', 'auto-reply'] as const)('兼容独立和�
     expect(parseRoute(path, standalone)).toEqual(target)
   }
 })
+
+it.each([['profile', 'settings/profile'], ['notifications', 'notifications'], ['logout', 'workbench?logout=1']] as const)(
+  '账号菜单 %s 在两种部署模式下都指向当前工作空间', (page, path) => {
+    const target = { tid: '42', appid: 'wx_a', page: 'overview' } as const
+    expect(consoleUserPath(target, page, false)).toBe('/tenants/42/' + path)
+    expect(consoleUserPath(target, page, true)).toBe('/api/oa/v1/handoff/console?tid=42&appid=wx_a&page=' + page)
+  })

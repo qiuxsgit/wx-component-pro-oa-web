@@ -25,6 +25,12 @@ export function oaPath({ tid, appid, page }: Target, standalone = standaloneSite
   return page === 'overview' ? base : `${base}/${page}`
 }
 
+export function consoleUserPath(target: Target, page: 'profile' | 'notifications' | 'logout', standalone = standaloneSite) {
+  if (standalone) return consolePath(target, true) + '&page=' + page
+  const path = { profile: 'settings/profile', notifications: 'notifications', logout: 'workbench?logout=1' }[page]
+  return `/tenants/${target.tid}/${path}`
+}
+
 export function dispatchPath(tid: string, appid: string, standalone = standaloneSite) {
   const base = consolePath({ tid, appid, page: 'overview' }, standalone)
   return standalone ? `${base}&page=dispatch` : `${base}/dispatch`

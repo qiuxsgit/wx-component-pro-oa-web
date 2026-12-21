@@ -7,8 +7,8 @@ import type { Target } from './routes'
 function render(page: Target['page'], canManageKeys = true) {
   const target = { tid: '9223372036854775807', appid: 'wx_a', page }
   const operator = {
-    operator_id: '1', can_manage_keys: canManageKeys,
-    accounts: [{ appid: 'wx_a', name: '测试账号', type: '服务号' as const }],
+    operator_id: '1', nickname: '', phone_masked: '138****1234', workspace_name: '测试空间', can_manage_keys: canManageKeys,
+    accounts: [{ appid: 'wx_a', name: '测试账号', head_img: '', type: '服务号' as const }],
   }
   return renderToStaticMarkup(<MemoryRouter><Workspace target={target} operator={operator} switching={false}
     switchError="" onSwitch={() => {}} /></MemoryRouter>)

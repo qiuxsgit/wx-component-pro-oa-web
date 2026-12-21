@@ -1,7 +1,87 @@
-import { Alert, Button, Spin, Typography } from 'antd'
+import { UserOutlined, WechatOutlined } from '@ant-design/icons'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import brand from './assets/brand.png'
+import { Alert, Avatar, Button, Modal, Spin, Typography } from 'antd'
 import { useLinkClickHandler } from 'react-router-dom'
-import { ApiError, errorText } from './lib/api'
+import { ApiError, errorText, getSiteBrand, type Operator } from './lib/api'
 import { wechatType, type WeChatAccount } from './lib/model'
+
+type WeChatInfo = { url: string; name: string; guide: string }
+const defaultBrand: { name: string; icon: string; wechat?: WeChatInfo } = { name: '微信工作台', icon: brand }
+const BrandContext = createContext(defaultBrand)
+
+export function BrandProvider({ children }: { children: ReactNode }) {
+  const [siteBrand, setSiteBrand] = useState(defaultBrand)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void getSiteBrand(signal).then(settings => {
+      if (signal.aborted) return
+      const name = settings.platform_name || defaultBrand.name
+      setSiteBrand({ name, icon: defaultBrand.icon })
+      function loadImage(url: string | null, apply: (src: string) => void) {
+        if (!url) return
+        const image = new Image()
+        image.onload = () => { if (!signal.aborted) apply(image.src) }
+        image.src = url
+      }
+      loadImage(settings.icon_url, icon => setSiteBrand(current => ({ ...current, icon })))
+      loadImage(settings.wechat_qrcode_url, url => setSiteBrand(current => ({
+        ...current, wechat: { url, name: settings.wechat_name, guide: settings.wechat_guide },
+      })))
+    }).catch(() => {
+      // 品牌配置或图标暂时不可用时，继续使用已有的默认显示。
+    })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    document.title = siteBrand.name + ' · 公众号工作台'
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (favicon) favicon.href = siteBrand.icon
+  }, [siteBrand])
+
+  return <BrandContext.Provider value={siteBrand}>{children}</BrandContext.Provider>
+}
+
+export function useBrand() { return useContext(BrandContext) }
+
+export function Brand() {
+  const { name, icon } = useBrand()
+  return <div className="brand"><img src={icon} width={29} height={29} alt="" /><span title={name}>{name}</span></div>
+}
+
+export function AccountIdentity({ account }: { account: Operator }) {
+  const nickname = account.nickname?.trim()
+  return <span className="account-identity">
+    <Avatar size={27} className="account-identity-avatar" style={{ fontSize: nickname ? 12 : 14 }}
+      aria-hidden icon={nickname ? undefined : <UserOutlined />}>
+      {nickname && Array.from(nickname)[0]}
+    </Avatar>
+    <span className="account-identity-text">
+      {nickname && <strong title={nickname}>{nickname}</strong>}
+      <span className={nickname ? 'account-identity-phone' : undefined}>{account.phone_masked}</span>
+    </span>
+  </span>
+}
+
+export function FollowWeChat({ wechat }: { wechat?: WeChatInfo }) {
+  const [open, setOpen] = useState(false)
+  const [failedURL, setFailedURL] = useState<string>()
+  if (!wechat || failedURL === wechat.url) return null
+  const name = wechat.name || '微信公众号'
+  return <>
+    <Button type="text" className="follow-wechat" icon={<WechatOutlined aria-hidden />}
+      aria-haspopup="dialog" onClick={() => setOpen(true)}>关注公众号</Button>
+    <Modal centered width={340} title={name} open={open} onCancel={() => setOpen(false)} footer={null}>
+      <div className="follow-wechat-content">
+        <img src={wechat.url} onError={() => { setOpen(false); setFailedURL(wechat.url) }} alt={`${name}的公众号二维码`} width={212} height={212} />
+        <Typography.Text type="secondary">{wechat.guide || '微信扫码关注公众号'}</Typography.Text>
+      </div>
+    </Modal>
+  </>
+}
 
 export function RouteButton({ to, children, type }: { to: string; children: string; type?: 'primary' }) {
   const follow = useLinkClickHandler(to)
