@@ -1,5 +1,5 @@
 import {
-  ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
+  TeamOutlined, BarChartOutlined, ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
   FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
@@ -140,6 +140,8 @@ function Entry({ target, children }: { target?: Target; children: ReactNode }) {
 
 const pages = {
   content: { title: '内容管理', icon: <FileTextOutlined />, description: '编辑图文，管理草稿、素材和发布记录。' },
+  fans: { title: '粉丝管理', icon: <TeamOutlined />, description: '查看关注变化，管理粉丝备注、标签和同步记录。' },
+  analytics: { title: '数据分析', icon: <BarChartOutlined />, description: '查看账号、图文和群发数据。' },
   menu: { title: '自定义菜单', icon: <MenuOutlined />, description: '编排、预览并发布默认菜单和个性化菜单。' },
   'auto-reply': { title: '自动回复', icon: <MessageOutlined />, description: '设置关键词和事件回复，测试规则匹配。' },
   overview: { title: '账号概览', icon: <DashboardOutlined /> },
@@ -158,7 +160,10 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
   if (target.page === 'editor') return <Operations target={target} />
   const name = account.name || account.appid
   const selected = target.page === 'access-keys' && !operator.can_manage_keys ? 'overview' : target.page
-  const operations = ['content', 'menu', 'auto-reply'] as const
+  const operations: ('content' | 'fans' | 'analytics' | 'menu' | 'auto-reply')[] = ['content']
+  if (operator.permissions?.some(p => p === 'oa.fans.view' || p === 'oa.fans.manage')) operations.push('fans')
+  if (operator.permissions?.includes('oa.analytics.view')) operations.push('analytics')
+  operations.push('menu', 'auto-reply')
   const tools: ('access-keys' | 'docs')[] = operator.can_manage_keys ? ['access-keys', 'docs'] : ['docs']
   function navLink(page: keyof typeof pages) {
     return <Link key={page} to={oaPath({ ...target, page })} aria-current={page === selected ? 'page' : undefined}>
@@ -232,7 +237,7 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
           </div>)}
         </section>
       </>}
-      {operations.some(page => page === selected) && <Operations target={target} />}
+      {(selected === 'fans' || selected === 'analytics' || operations.some(page => page === selected)) && <Operations target={target} />}
       {selected === 'docs' && <Docs />}
       {selected === 'access-keys' && <AccessKeys target={target} accountName={name} />}
     </main>

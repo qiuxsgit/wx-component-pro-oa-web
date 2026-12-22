@@ -6,6 +6,7 @@ export type Operator = {
   phone_masked: string
   workspace_name: string
   can_manage_keys: boolean
+  permissions?: string[]
   accounts: { appid: string; name: string; head_img: string; type: '公众号' | '服务号' }[]
 }
 

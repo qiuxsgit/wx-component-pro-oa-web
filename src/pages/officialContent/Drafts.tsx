@@ -1,45 +1,58 @@
 import { ExportOutlined } from '@ant-design/icons'
-import { Button, Modal, Space, Tag } from 'antd'
+import { Alert, Button, Modal, Space, Tag } from 'antd'
 import { useState } from 'react'
 import { api, type ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
-import { contentQuery, draftEditorPath, notifyContent, platformDraftEditorPath, type Draft, type PublishJob } from '../../lib/officialContent'
+import { contentQuery, draftEditorPath, notifyContent, platformDraftEditorPath, type Draft } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
 import { Loading, RequestError } from '../../ui'
 import { ArticleDetail } from './ArticleDetail'
 import { ArticleGroups, ConfirmAction } from './ContentActions'
 import { ContentList, contentDetail, useContentList } from './ContentList'
+import { PublishDialog } from './PublishDialog'
+import { PhonePreview } from './MassSettings'
+import type { PublishAccess } from './publishing'
 import { CopyDraftDialog } from './PlatformDrafts'
 
-type DraftAction = 'view' | 'delete' | 'publish' | 'resolve' | 'copy'
+type DraftAction = 'view' | 'delete' | 'publish' | 'resolve' | 'copy' | 'preview'
 
-export function Drafts({ path, canManage, canPublish, account, showRecords }: {
-  path: ApiPath; canManage: boolean; canPublish: boolean; account: WeChatAccount; showRecords: (id: string) => void
+export function Drafts({ path, access, account, showRecords, initialIDs }: {
+  path: ApiPath; access: PublishAccess; initialIDs?: string[] | null; account: WeChatAccount; showRecords: (id: string) => void
 }) {
+  const { canManage, canPublish, canMass, canPreview } = access
+  const [ids, setIDs] = useState(initialIDs)
   const [page, setPage] = useState(1)
   const [selection, setSelection] = useState<{ draft: Draft; action: DraftAction }>()
   const [result, reload] = useContentList<Draft>(`${path}/drafts`, path, 'wechat-drafts', page)
   return <>
     <div className="oa-toolbar"><h2>微信草稿</h2><Button onClick={reload}>刷新</Button></div>
+    {ids === null && <Alert type="warning" showIcon title="当前账号或权限无法使用这份名单，请核对后重新选择粉丝。"
+      action={<Button onClick={() => setIDs(undefined)}>放弃名单</Button>} />}
+    {!!ids?.length && <Alert type="info" showIcon title={`已选 ${ids.length} 位粉丝，请选择一组微信草稿。`} action={<Button onClick={() => setIDs(undefined)}>清空名单</Button>} />}
     <ContentList result={result} reload={reload} empty="暂无草稿" page={page} setPage={setPage}>{items =>
-      <ArticleGroups path={path} items={items} actions={draft => <Space size={4} wrap>
+      <ArticleGroups path={path} items={items} actions={draft => draft.restricted ? <Tag>原归属任务待核对</Tag> : <Space size={4} wrap>
         {draft.platform_draft_id && <Tag color={draft.platform_current ? 'processing' : undefined}>{draft.platform_current ? '当前关联' : '历史关联'}</Tag>}
         <Button size="small" onClick={() => setSelection({ draft, action: 'view' })}>查看</Button>
         {draft.platform_draft_id ? <Button size="small" href={platformDraftEditorPath(path, draft.platform_draft_id)} target="_blank" rel="noopener">打开平台稿</Button> : <>
-          {canManage && <Button size="small" href={draftEditorPath(path, draft.media_id)} target="_blank" rel="noopener" icon={<ExportOutlined aria-hidden />}>编辑</Button>}
+          {canManage && !draft.active_job_id && <Button size="small" href={draftEditorPath(path, draft.media_id)} target="_blank" rel="noopener" icon={<ExportOutlined aria-hidden />}>编辑</Button>}
           {canManage && <Button size="small" onClick={() => setSelection({ draft, action: 'copy' })}>复制为平台稿</Button>}
-          {canPublish && <Button size="small" type="primary" onClick={() => setSelection({ draft, action: 'publish' })}>发布</Button>}
         </>}
-        {canManage && <Button size="small" type="text" danger onClick={() => setSelection({ draft, action: 'delete' })}>删除</Button>}
+        {draft.active_job_id ? <Button size="small" onClick={() => showRecords(draft.active_job_id!)}>查看任务</Button> :
+          (!draft.platform_draft_id || draft.platform_current) && <>
+            {canPreview && <Button size="small" onClick={() => setSelection({ draft, action: 'preview' })}>手机预览</Button>}
+            {ids !== null && (canPublish || canMass) && <Button size="small" type="primary" onClick={() => setSelection({ draft, action: 'publish' })}>{canPublish ? '发布' : '群发'}</Button>}
+          </>}
+        {canManage && !draft.active_job_id && <Button size="small" type="text" danger onClick={() => setSelection({ draft, action: 'delete' })}>删除</Button>}
       </Space>} />}
     </ContentList>
     {selection?.action === 'copy' && <CopyDraftDialog path={path} id={selection.draft.media_id} legacy onClose={() => setSelection(undefined)} />}
     {selection && selection.action !== 'copy' && <DraftDialog path={path} {...selection} account={account} onClose={() => setSelection(undefined)} onDeleted={reload}
-      showRecords={showRecords} onResolve={canPublish ? () => setSelection({ ...selection, action: 'resolve' }) : undefined} />}
+      access={access} initialIDs={ids ?? undefined} showRecords={showRecords} onResolve={canPublish ? () => setSelection({ ...selection, action: 'resolve' }) : undefined} />}
   </>
 }
 
-function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRecords, onResolve }: {
+function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRecords, onResolve, access, initialIDs }: {
+  access: PublishAccess; initialIDs?: string[]
   path: ApiPath; draft: Draft; action: DraftAction; account: WeChatAccount; onClose: () => void; onDeleted: () => void
   showRecords: (id: string) => void; onResolve?: () => void
 }) {
@@ -51,8 +64,14 @@ function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRec
   if (result.status !== 'success') return <Modal open centered title="读取草稿" footer={null} onCancel={onClose}>
     {result.status === 'loading' ? <Loading /> : <RequestError error={result.error} retry={retry} />}
   </Modal>
-  const current = { ...draft, ...result.data }
+  const current = result.data
   if (action === 'view') return <ArticleDetail path={path} kind="草稿" item={current} account={account} onClose={onClose} />
+  if (current.active_job_id || (action !== 'delete' && current.platform_draft_id && !current.platform_current)) {
+    return <Modal open centered title="微信草稿不可用" footer={null} onCancel={onClose}>
+      {current.active_job_id ? <Button onClick={() => showRecords(current.active_job_id!)}>已锁定，查看任务</Button> : '历史关联稿不能发布，请核对平台稿。'}
+    </Modal>
+  }
+  if (action === 'preview') return <PhonePreview path={path} draft={current} onClose={onClose} />
   if (action === 'delete') return <ConfirmAction title="删除微信草稿" okText="删除草稿" danger onClose={onClose}
     run={async () => {
       await api(contentQuery(`${path}/drafts`, { media_id: draft.media_id, revision: current.revision ?? '' }), { method: 'DELETE' })
@@ -65,12 +84,6 @@ function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRec
       ? '平台原稿会保留，删除后需重新推送才能发布。'
       : '这是历史关联的微信草稿，删除不会影响平台原稿和当前关联。'}</p>}
   </ConfirmAction>
-  return <ConfirmAction title="发布图文" okText="提交微信发布" onClose={onClose} run={async () => {
-    const job = await api<PublishJob>(`${path}/publish-jobs`, { method: 'POST', body: { media_id: draft.media_id, revision: current.revision } })
-    notifyContent(path, 'records'); notifyContent(path, 'wechat-drafts'); showRecords(job.id)
-  }}>
-    <p>将本组 {current.articles.length} 篇图文提交微信，处理成功后可以查看公开文章链接。此操作不会群发给粉丝。</p>
-    <ul className="oa-publish-titles">{current.articles.map((article, index) => <li key={index}>{article.title || '未命名文章'}</li>)}</ul>
-    {onResolve && <Button type="link" size="small" onClick={onResolve}>核对后解除旧任务限制</Button>}
-  </ConfirmAction>
+  return <PublishDialog path={path} draft={current} access={access} initialIDs={initialIDs} onClose={onClose} account={account}
+    reload={retry} showRecords={showRecords} onResolve={onResolve} />
 }

@@ -1,4 +1,4 @@
-export type Target = { tid: string; appid: string; page: 'overview' | 'access-keys' | 'docs' | 'content' | 'editor' | 'menu' | 'auto-reply' }
+export type Target = { tid: string; appid: string; page: 'overview' | 'access-keys' | 'docs' | 'content' | 'editor' | 'menu' | 'auto-reply' | 'fans' | 'analytics' }
 
 export const standaloneSite = typeof window !== 'undefined' && !/^\/oa(?:\/|$)/.test(window.location.pathname)
 
@@ -13,7 +13,7 @@ export function shouldStartHandoff(search: string): boolean {
 }
 
 export function parseRoute(path: string, standalone = standaloneSite): Target | null {
-  const match = /^\/oa\/tenants\/([1-9][0-9]{0,18})\/authorizers\/([A-Za-z0-9_-]{1,32})(?:\/(access-keys|docs|content|editor|menu|auto-reply))?\/?$/.exec(standalone ? `/oa${path}` : path)
+  const match = /^\/oa\/tenants\/([1-9][0-9]{0,18})\/authorizers\/([A-Za-z0-9_-]{1,32})(?:\/(access-keys|docs|content|editor|menu|auto-reply|fans|analytics))?\/?$/.exec(standalone ? `/oa${path}` : path)
   if (!match) return null
   const [, tid, appid, page] = match
   if (tid.length === 19 && tid > '9223372036854775807') return null
@@ -46,7 +46,7 @@ function businessQuery(page: Target['page'], search: string) {
   }
   if (page === 'content') {
     const view = unique('view')
-    if (view && ['drafts', 'wechat-drafts', 'records', 'materials'].includes(view)) result.set('view', view)
+    if (view && ['drafts', 'wechat-drafts', 'records', 'materials', 'settings'].includes(view)) result.set('view', view)
     if (view === 'records') id('job')
   } else if (page === 'editor') {
     id('draft_id')

@@ -29,7 +29,7 @@ export function PlatformDrafts({ path, canManage }: { path: ApiPath; canManage: 
             <td><strong>{item.articles[0]?.title || '未命名草稿'}</strong><div className="subtle">{item.articles.length} 篇</div></td>
             <td><Tag color={pushed ? 'success' : undefined}>{pushed ? '已推送' : '未推送'}</Tag></td>
             <td>{dateText(item.last_pushed_at)}</td>
-            <td><WechatDraftStatus state={item.wechat_state} /></td>
+            <td><WechatDraftStatus state={item.wechat_state} history={!pushed} /></td>
             <td><Space size={6} wrap>
               <Button size="small" href={platformDraftEditorPath(path, item.id)} target="_blank" rel="noopener">{canManage && !locked ? '编辑' : '查看'}</Button>
               {canManage && <Button size="small" onClick={() => setCopyID(item.id)}>复制为新草稿</Button>}
@@ -42,7 +42,8 @@ export function PlatformDrafts({ path, canManage }: { path: ApiPath; canManage: 
   </>
 }
 
-export function WechatDraftStatus({ state }: { state?: string }) {
+export function WechatDraftStatus({ state, history }: { state?: string; history?: boolean }) {
+  if (history && state === 'published') return <Tag>历史版本已发</Tag>
   const status = state ? wechatDraftStatus[state] : undefined
   return status ? <Tag color={status.color}>{status.label}</Tag> : <span className="subtle">—</span>
 }

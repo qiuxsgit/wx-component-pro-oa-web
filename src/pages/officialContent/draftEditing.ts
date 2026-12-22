@@ -36,7 +36,7 @@ export function platformArticleInput(item: DraftEntry): Article {
 export function platformDraftState(draft?: PlatformDraft) {
   return {
     pushed: !!draft?.pushed_revision && draft.pushed_revision === draft.revision,
-    locked: !!draft?.locked || ['publishing', 'publish_unknown', 'published'].includes(draft?.wechat_state ?? ''),
+    locked: !!draft?.locked,
   }
 }
 

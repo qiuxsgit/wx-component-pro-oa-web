@@ -1,9 +1,10 @@
 import { CloseOutlined, EllipsisOutlined, ExportOutlined, FileTextOutlined, HeartOutlined, LikeOutlined, MessageOutlined, ShareAltOutlined, WifiOutlined } from '@ant-design/icons'
-import { Button, Empty, Modal, Tag, Typography } from 'antd'
+import { Button, Empty, Modal, Space, Tag, Typography } from 'antd'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
 import { articleSummary, commentLabels, commentSetting, dateText, previewCover, safeExternalURL, statusLabels, type Article, type ContentItem, type PublishJob } from '../../lib/officialContent'
+import { batchProgress, reprintText, timeText } from './publishing'
 import { previewArticle } from '../../lib/articleCards'
 
 export function CopyID({ value }: { value?: string }) {
@@ -90,9 +91,9 @@ export function ArticlePreview({ article, path, account, cover, showEmpty }: {
 
 export function PublishStatus({ job }: { job: PublishJob }) {
   const color = job.status === 'succeeded' ? 'success' :
-    job.status === 'unknown' ? 'warning' : job.status === 'blocked' || job.status === 'failed' ? 'error' :
+    ['unknown', 'paused', 'partial'].includes(job.status) ? 'warning' : job.status === 'blocked' || job.status === 'failed' ? 'error' :
     job.status === 'processing' || job.status === 'submitting' ? 'processing' : 'default'
-  return <Tag color={color}>{statusLabels[job.status]}{job.resolved_at && ' · 已解除'}</Tag>
+  return <Tag color={color}>{job.status === 'pending' && job.executed_at ? '批次等待中' : statusLabels[job.status]}{job.resolved_at && ' · 已解除'}</Tag>
 }
 
 function Fields({ entries }: { entries: [string, ReactNode][] }) {
@@ -107,28 +108,52 @@ export function ArticleDetail({ path, kind, item, job, onClose, actions, account
   const [index, setIndex] = useState(0)
   const articles = item.articles ?? []
   const article = articles[index]
+  function total(field: 'sent_count' | 'error_count') {
+    const counts = job?.batches?.map(batch => batch[field])
+    if (!counts?.length || counts.some(count => count == null)) return '未返回'
+    return counts.reduce<number>((sum, count) => sum + count!, 0)
+  }
   const showCover = kind === '草稿' ? undefined : article?.show_cover_pic
-  const articleURL = article?.article_url || (kind === '历史图文' || kind === '微信已发布' ? article?.url : undefined)
+  const deleted = !!article?.is_deleted || job?.deleted_indexes?.includes(index + 1)
+  const articleURL = deleted ? undefined : article?.article_url || (kind === '历史图文' || kind === '微信已发布' ? article?.url : undefined)
   return <Modal title={kind === '发布详情' ? kind : `${kind}详情`} centered open width={900} onCancel={onClose}
     classNames={{ body: article ? 'oa-detail-columns' : undefined }}
     footer={<>{actions}<Button onClick={onClose}>关闭</Button></>} className="oa-detail-modal">
     <section className="oa-detail-meta" aria-label="图文组信息">
+      {job && <div className="oa-job-info">
+        <Space wrap><PublishStatus job={job} /><b>{account.nick_name || account.appid}</b>
+          {job.mode === 'mass' ? '发布并群发' : '仅发布'} · #{job.id} · 操作人 {job.operator_name || '—'}</Space>
+        <span>计划 {job.scheduled_at ? timeText(job.scheduled_at) : '立即执行'}  实际提交 {timeText(job.executed_at ?? (!job.mode ? job.submitted_at : undefined))}（北京时间）</span>
+        {job.failure_reason && <strong>{job.failure_reason}</strong>}
+        {job.mode === 'mass' && <>
+          <Space wrap><span>对象 {job.audience_label}</span><span>{batchProgress(job)}</span><span>{reprintText(job.allow_reprint)}</span></Space>
+          <Space size="large">
+            <span>计划人数 {job.planned ?? '未返回'}</span>
+            <span>成功人数 {total('sent_count')}</span><span>失败人数 {total('error_count')}</span>
+          </Space>
+          {!!job.batches?.length && <table className="oa-drafts-table oa-batches">
+            <thead><tr><th>序号</th><th>批次</th><th>微信任务 ID</th><th>计划人数</th><th>成功</th><th>失败</th><th>状态</th></tr></thead>
+            <tbody>{job.batches.map((batch, i) => <tr key={batch.index}>
+              <td>{i + 1}</td><td>第 {batch.index} 批</td><td><CopyID value={batch.msg_id} /></td><td>{batch.planned}</td>
+              <td>{batch.sent_count ?? '未返回'}</td><td>{batch.error_count ?? '未返回'}</td>
+              <td>{statusLabels[batch.status]}{batch.reason && ' · ' + batch.reason}</td>
+            </tr>)}</tbody>
+          </table>}
+        </>}
+      </div>}
       <Fields entries={[
-        ['发布任务 ID', job && <CopyID value={job.publish_id} />],
+        ['发布任务 ID', job && job.mode !== 'mass' && <CopyID value={job.publish_id} />],
         ['图文 ID', (job || item.article_id) && <CopyID value={item.article_id} />],
         ['整组素材 ID', (job || item.media_id) && <CopyID value={item.media_id} />],
         ['消息数据 ID', job && <CopyID value={job.msg_data_id} />],
         ['篇数', `${articles.length} 篇`],
         ['更新时间', item.update_time ? dateText(item.update_time) : undefined],
-        ['提交时间', job && dateText(job.submitted_at)],
-        ['结果确认时间', job?.result_confirmed_at && dateText(job.result_confirmed_at)],
-        ['发布状态', job && <PublishStatus job={job} />],
+        ['结果确认时间', job?.result_confirmed_at && timeText(job.result_confirmed_at)],
         ['微信状态码', job?.wechat_status],
         ['提交错误码', job?.submit_code ?? (job?.publish_id ? 0 : undefined)],
         ['提交说明', job?.submit_message],
-        ['失败原因', job?.failure_reason],
         ['失败篇目', job?.fail_idx?.length ? job.fail_idx.map(number => `第 ${number} 篇`).join('、') : undefined],
-        ['解除时间', job?.resolved_at && dateText(job.resolved_at)],
+        ['解除时间', job?.resolved_at && timeText(job.resolved_at)],
       ]} />
     </section>
     {article ? <>
@@ -136,6 +161,7 @@ export function ArticleDetail({ path, kind, item, job, onClose, actions, account
         <div className="oa-detail-articles">{articles.map((entry, i) => <button type="button" key={i} className="oa-article-select"
           aria-pressed={index === i} onClick={() => setIndex(i)}>
           <ArticleCard article={entry} path={path} index={i} />
+          {!entry.is_deleted && job?.deleted_indexes?.includes(i + 1) && <Tag>已删除</Tag>}
         </button>)}</div>
         <Fields entries={[
           ['篇序', article.idx ?? index + 1],
@@ -151,13 +177,15 @@ export function ArticleDetail({ path, kind, item, job, onClose, actions, account
           ...((article.cover_info?.crop_percent_list ?? []).map(crop =>
             [`${crop.ratio.replace('_', '∶')} 裁剪坐标`, [crop.x1, crop.y1, crop.x2, crop.y2].join(' · ')] as [string, ReactNode])),
           ['留言设置', article.need_open_comment === undefined ? undefined : commentLabels[commentSetting(article)]],
-          ['微信文章', safeExternalURL(articleURL) && <ExternalLink url={articleURL}>打开微信文章</ExternalLink>],
+          ['微信文章', deleted ? '已删除' : safeExternalURL(articleURL) ?
+            <Space><ExternalLink url={articleURL}>打开微信文章</ExternalLink><Typography.Text copyable={{ text: articleURL }}>复制链接</Typography.Text></Space> :
+            job && '微信未返回'],
           ['临时预览', kind === '草稿' && safeExternalURL(article.url) && <ExternalLink url={article.url}>打开微信临时预览</ExternalLink>],
           ['阅读原文', safeExternalURL(article.content_source_url) && <ExternalLink url={article.content_source_url}>打开原文</ExternalLink>],
         ]} />
       </section>
       <section key={index} className="oa-detail-preview" aria-label="手机预览">
-        <ArticlePreview article={article} path={path} account={account} cover={showCover === 1 ? previewCover(path, article) : undefined} />
+        <ArticlePreview article={job && deleted ? { ...article, is_deleted: false } : article} path={path} account={account} cover={showCover === 1 ? previewCover(path, article) : undefined} />
       </section>
     </> : <Empty description="微信未返回文章" />}
   </Modal>

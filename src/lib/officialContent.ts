@@ -4,7 +4,7 @@ import { api, operationURL, type ApiPath } from './api'
 import { authorizerPath } from './model'
 
 export type MaterialType = 'image' | 'voice' | 'video' | 'news'
-export type View = 'materials' | 'drafts' | 'wechat-drafts' | 'records'
+export type View = 'materials' | 'drafts' | 'wechat-drafts' | 'records' | 'settings'
 export type CommentSetting = 'off' | 'all' | 'fans'
 
 export interface Article {
@@ -52,6 +52,10 @@ export interface Draft extends ContentItem {
   articles: Article[]
   platform_draft_id?: string
   platform_current?: boolean
+  platform_revision?: string
+  platform_changed?: boolean
+  active_job_id?: string
+  restricted?: boolean
 }
 
 export interface PlatformDraft extends ContentItem {
@@ -71,10 +75,11 @@ export interface PlatformDraft extends ContentItem {
 
 export interface Page<T> { items: T[]; total: number }
 export interface Capability { available: boolean; reason?: string }
-export interface Capabilities { material: Capability; draft: Capability; publish: Capability; ai?: Capability }
+export interface Capabilities { material: Capability; draft: Capability; publish: Capability; mass: Capability; service_account: boolean; verified: boolean; ai?: Capability }
 
 export const statusLabels = {
-  submitting: '正在提交', processing: '微信处理中', succeeded: '发布成功', failed: '发布失败',
+  pending: '待执行', paused: '已暂停', partial: '部分成功', canceled: '已取消',
+  submitting: '正在提交', processing: '微信处理中', succeeded: '已完成', failed: '发布失败',
   unknown: '待核对', deleted: '已删除', blocked: '已封禁',
 }
 
@@ -83,6 +88,19 @@ export interface PublishJob extends ContentItem {
   media_id: string
   platform_draft_id?: string
   articles: Article[]
+  mode?: 'mass' | 'publish'
+  scheduled_at?: string
+  executed_at?: string
+  operator_name?: string
+  audience_label?: string
+  planned?: number
+  allow_reprint?: boolean
+  version: number
+  batches?: Array<{
+    index: number; planned: number; status: keyof typeof statusLabels; msg_id?: string
+    total_count?: number; filter_count?: number; sent_count?: number; error_count?: number; reason?: string
+  }>
+  deleted_indexes?: number[]
   status: keyof typeof statusLabels
   publish_id?: string
   msg_data_id?: string

@@ -44,3 +44,11 @@ it('selects all copyable articles by default and preserves original order when c
   expect(selectedDraftArticles(articles)).toEqual(['14', '28', '7'])
   expect(selectedDraftArticles(articles, ['7', '14'])).toEqual(['14', '7'])
 })
+
+it('编辑器没有直接发布入口，微信稿执行时不会冻结平台新稿', async () => {
+  const { default: source } = await import('./DraftEditor.tsx?raw')
+  expect(source).not.toMatch(/提交微信发布|\/publish-jobs/)
+  for (const wechat_state of ['publishing', 'publish_unknown', 'published']) {
+    expect(platformDraftState({ id: '12', articles: [], revision: 'latest', pushed_revision: 'older', wechat_state }).locked).toBe(false)
+  }
+})

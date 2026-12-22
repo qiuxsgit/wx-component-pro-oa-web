@@ -1,4 +1,4 @@
-import { CloseOutlined, EyeOutlined, FullscreenExitOutlined, FullscreenOutlined, MobileOutlined, PlusOutlined, SendOutlined, UploadOutlined, UserOutlined, WechatOutlined } from '@ant-design/icons'
+import { CloseOutlined, EyeOutlined, FullscreenExitOutlined, FullscreenOutlined, MobileOutlined, PlusOutlined, UploadOutlined, UserOutlined, WechatOutlined } from '@ant-design/icons'
 import { Alert, Button, Input, Modal, Radio, Space } from 'antd'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Editor } from '@tiptap/react'
@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { api, ApiError, errorText, type ApiPath } from '../../lib/api'
 import { authorizerPath, type WeChatAccount, type WorkspaceDetail } from '../../lib/model'
 import type { ChatSettingsChange } from '../../lib/officialAi'
-import { commentSetting, contentPagePath, contentPath, dateText, draftAssetURL, draftEditorPath, notifyContent, platformDraftEditorPath, platformDraftPath, previewCover, safeExternalURL, uploadContentFile, uploadDraftAsset, type Article, type Capabilities, type CommentSetting, type Draft, type PlatformDraft, type PublishJob } from '../../lib/officialContent'
+import { commentSetting, contentPagePath, contentPath, dateText, draftAssetURL, draftEditorPath, notifyContent, platformDraftEditorPath, platformDraftPath, previewCover, safeExternalURL, uploadContentFile, uploadDraftAsset, type Article, type Capabilities, type CommentSetting, type Draft, type PlatformDraft } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
 import { Loading, RequestError, RouteButton, WeChatAccountHeading } from '../../ui'
 import { WorkspaceCredits } from '../../WorkspaceCredits'
@@ -66,13 +66,15 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
   if (!platform && initialDraft && 'platform_draft_id' in initialDraft && initialDraft.platform_draft_id) {
     return gate(<RouteButton type="primary" to={platformDraftEditorPath(path, initialDraft.platform_draft_id)}>打开平台稿</RouteButton>)
   }
+  if (!platform && initialDraft && 'active_job_id' in initialDraft && initialDraft.active_job_id) {
+    return gate(<RouteButton type="primary" to={`${contentPagePath(path)}?view=records&job=${initialDraft.active_job_id}`}>微信草稿已锁定，查看任务</RouteButton>)
+  }
   const capabilities = caps.status === 'success' ? caps.data : undefined
   return <DraftWorkspace key={`${path}/${draftID ?? mediaID ?? 'new'}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
     initialImages={handoff && handoff.id === draftID && handoff.articleID === initialDraft?.articles[location.state?.activeIndex ?? 0]?.id ? handoff.plans : []}
     onFirstSave={(id, articleID, plans) => setHandoff({ id, articleID, plans })}
     initialIndex={typeof location.state?.activeIndex === 'number' ? location.state.activeIndex : 0} platform={platform}
-    canManage={canManage} canPush={available} canAI={canManage && !!capabilities?.ai?.available}
-    canPublish={!!capabilities?.publish.available && workspace.permissions.includes('oa.publish')} />
+    canManage={canManage} canPush={available} canAI={canManage && !!capabilities?.ai?.available} />
 }
 
 type Exit = 'close' | 'reload'
@@ -82,10 +84,10 @@ type InvalidField = 'title' | 'body' | 'cover' | 'source'
 const blank = (): DraftEntry => ({ article: {} })
 const entriesFrom = (draft?: Draft | PlatformDraft) => draft?.articles?.length ? draft.articles.map(article => ({ article })) : [blank()]
 
-function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialImages, onFirstSave, account, platform, canManage, canPush, canPublish, canAI }: {
+function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialImages, onFirstSave, account, platform, canManage, canPush, canAI }: {
   initialImages: ImagePlan[]; onFirstSave: (id: string, articleID: string, plans: ImagePlan[]) => void
   path: ApiPath; workspace: WorkspaceDetail; initialDraft?: Draft | PlatformDraft; initialIndex: number; account: WeChatAccount
-  platform: boolean; canManage: boolean; canPush: boolean; canPublish: boolean; canAI: boolean
+  platform: boolean; canManage: boolean; canPush: boolean; canAI: boolean
 }) {
   const [base, setBase] = useState(initialDraft)
   const [entries, setEntries] = useState<DraftEntry[]>(() => entriesFrom(initialDraft))
@@ -95,7 +97,6 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   const [pending, setPending] = useState<Next>()
   const [removeIndex, setRemoveIndex] = useState<number>()
   const [preview, setPreview] = useState<{ html?: string }>()
-  const [publish, setPublish] = useState(false)
   const [push, setPush] = useState(false)
   const [resolve, setResolve] = useState(false)
   const [resolvedMediaID, setResolvedMediaID] = useState('')
@@ -150,7 +151,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   const platformDraft = base && 'id' in base ? base : undefined
   const { pushed, locked } = platformDraftState(platformDraft)
   const wechatState = platformDraft?.wechat_state
-  const pushPending = ['pending', 'unknown', 'pushing'].includes(wechatState ?? '')
+  const pushPending = ['pending', 'unknown', 'pushing', 'publishing', 'publish_unknown'].includes(wechatState ?? '')
   const needsPushReview = ['pending', 'unknown'].includes(wechatState ?? '')
   const needsRepush = ['partial', 'conflict', 'missing', 'failed'].includes(wechatState ?? '')
   const unsupportedArticle = !!entry.article.article_type && entry.article.article_type !== 'news'
@@ -604,9 +605,6 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   const creatingCopy = !platform && !!base && entries.length > base.articles.length
   const canStage = pending !== undefined && pending !== 'close' && pending !== 'reload' &&
     (!base || entries.length > base.articles.length || pending === 'add')
-  const showPublish = canPublish && (!platform || !!platformDraft)
-  const canPublishRevision = !hasImageJobs && !!base?.revision && !dirty && !saving && !pushing && !refreshRequired &&
-    (!platform || pushed && !locked && !pushPending && !['partial', 'conflict', 'missing'].includes(wechatState ?? ''))
   const canPushRevision = !hasImageJobs && !!platformDraft && canPush && !dirty && !saving && !pushPending && (!pushed || needsRepush)
   const composing = aiState?.status === 'running' && !!aiState.request.guided
   const layout = aiState?.status === 'done' ? aiState.layout : undefined
@@ -626,7 +624,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       onDismiss={() => changeImage(plan.id)} />
   }
 
-  const saveButton = canManage && !locked && <Button type={canPushRevision || canPublishRevision && showPublish ? 'default' : 'primary'}
+  const saveButton = canManage && !locked && <Button type={canPushRevision ? 'default' : 'primary'}
     loading={saving}
     disabled={readOnly || submitting || composing || pushing || refreshRequired || !!base && (platform ? !dirty : !creatingCopy && !currentHasChanges)}
     onClick={() => void save()}>{creatingCopy ? '保存为新草稿' : '保存草稿'}</Button>
@@ -675,8 +673,6 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
         {base && (failure || refreshRequired) && <Button disabled={saving} onClick={() => go('reload')}>重新读取</Button>}
         {platform && canManage && !locked && <Button type={canPushRevision ? 'primary' : 'default'}
           icon={<UploadOutlined aria-hidden />} loading={pushing} disabled={!canPushRevision} onClick={requestPush}>推送到微信</Button>}
-        {showPublish && !locked && <Button type={canPublishRevision ? 'primary' : 'default'} icon={<SendOutlined aria-hidden />} disabled={!canPublishRevision}
-          onClick={() => setPublish(true)}>发布</Button>}
         <Button type="text" aria-label="关闭编辑页" icon={<CloseOutlined aria-hidden />} onClick={() => go('close')} />
       </Space>
     </header>
@@ -701,7 +697,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
           <h2><WechatOutlined aria-hidden />微信草稿箱 <span>{pushed && !dirty ? '已推送' : '未推送'}</span></h2>
           {platformDraft?.wechat_media_id && <Link to={`${contentPagePath(path)}?view=wechat-drafts`} target="_blank" rel="noopener">查看微信草稿</Link>}
           {platformDraft?.last_pushed_at && <span>最近推送 <span>{dateText(platformDraft.last_pushed_at)}</span></span>}
-          {wechatState && <span>微信端 <WechatDraftStatus state={wechatState} /></span>}
+          {wechatState && <span>微信端 <WechatDraftStatus state={wechatState} history={!pushed} /></span>}
           {!canPush && canManage && !locked && <p className="subtle">微信草稿权限就绪后即可推送。</p>}
           {platformDraft?.publish_job_id && <Link to={`${contentPagePath(path)}?view=records&job=${encodeURIComponent(platformDraft.publish_job_id)}`}>查看发布记录</Link>}
           <ExternalLink url={entry.article.article_url}>打开微信文章</ExternalLink>
@@ -844,17 +840,6 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       <p>请先核对微信草稿箱。找到本次推送的草稿时填写素材 ID，确认没有对应草稿时可解除待核对。</p>
       <label className="oa-setting">微信草稿素材 ID<Input value={resolvedMediaID} onChange={event => setResolvedMediaID(event.target.value)} /></label>
     </ConfirmAction>}
-    {publish && base && <ConfirmAction title="发布图文" okText="提交微信发布" onClose={() => setPublish(false)} run={async () => {
-      const job = await api<PublishJob>(platformDraft ? `${platformDraftPath(path, platformDraft.id)}/publish` : `${path}/publish-jobs`, {
-        method: 'POST', body: { ...(platformDraft ? {} : { media_id: base.media_id }), revision: base.revision },
-      })
-      notifyContent(path, 'records')
-      notifyContent(path, 'drafts')
-      notifyContent(path, 'wechat-drafts')
-      await navigate(`${contentPagePath(path)}?view=records&job=${encodeURIComponent(job.id)}`)
-    }}><p>将本组 {base.articles.length} 篇图文提交至「{account.nick_name || account.appid}」。微信确认后生成公开文章链接{platform ? '，平台原稿进入只读状态' : ''}。</p>
-      <ul className="oa-publish-titles">{base.articles.map((article, i) => <li key={i}>{article.title || '未命名文章'}</li>)}</ul>
-      <Link to={`${contentPagePath(path)}?view=records`} target="_blank" rel="noopener">查看发布记录</Link></ConfirmAction>}
   </div>
 }
 

@@ -23,6 +23,7 @@
     "@tiptap/react": "3.35.1",
     "@tiptap/starter-kit": "3.35.1",
     "antd": "6.7.2",
+    "dayjs": "1.11.23",
     "dompurify": "3.5.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
