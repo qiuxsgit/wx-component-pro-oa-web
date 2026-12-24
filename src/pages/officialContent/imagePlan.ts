@@ -15,6 +15,31 @@ export interface ImagePlan {
   anchor?: { index: number; text: string; src?: string }
 }
 
+type ImagePlans = Record<string, ImagePlan[]>
+
+export function readImagePlans(key: string): ImagePlans {
+  try { return JSON.parse(sessionStorage.getItem(key) || '{}') }
+  catch { return {} }
+}
+
+export function saveImagePlans(key: string, images: ImagePlans) {
+  const tasks = Object.entries(images).flatMap(([articleID, items]) => {
+    const jobs = items.filter(item => item.job || item.requestID).map(item => ({
+      ...item, submitting: false, reveal: false,
+      error: item.requestID && !item.error ? '尚未确认提交结果，可按原请求重试。' : item.error,
+      // 重新打开时先核验当前账号仍可读取任务，再采用图片。
+      job: item.job?.state === 'succeeded'
+        ? { id: item.job.id, purpose: item.job.purpose, state: 'running' }
+        : item.job,
+    }))
+    return jobs.length ? [[articleID, jobs]] : []
+  })
+  try {
+    if (tasks.length) sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(tasks)))
+    else sessionStorage.removeItem(key)
+  } catch { /* Private browsing may disable session storage. */ }
+}
+
 export function needsIllustration(instruction: string, text: string) {
   if (/纯文字|纯文本|(?:不需要|不要|不用|无需|不必|别|不|免).{0,6}(?:图|插画)/.test(instruction)) return false
   return /配图|插画|插图|示意图|[张幅]图|配一张|图文并茂|加图|生图|画一/.test(instruction) ||

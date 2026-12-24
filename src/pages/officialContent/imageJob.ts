@@ -3,6 +3,7 @@ import { formatCredits } from '../../lib/workspaceCredits'
 export type ImagePurpose = 'cover' | 'body'
 
 export interface ImageQuote {
+  quote_id: string
   model_name: string
   meter: 'image_count' | 'image_token'
   points: string

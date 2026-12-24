@@ -1,9 +1,9 @@
 import { Alert, Button, Input, Modal, Space, Spin } from 'antd'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { errorText, type ApiPath } from '../../lib/api'
 import { contentQuery, draftAssetURL } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
-import { imageCost, reusableImageJobs, type ImageJob, type ImagePurpose } from './imageJob'
+import { imageCost, pendingImageJob, reusableImageJobs, type ImageJob, type ImagePurpose } from './imageJob'
 
 export function ImageGeneration({ path, draftID, articleID, purpose, hint, onAdopt, onGenerate, onClose }: {
   path: ApiPath; draftID?: string; articleID?: string; purpose: ImagePurpose; hint?: string
@@ -13,8 +13,16 @@ export function ImageGeneration({ path, draftID, articleID, purpose, hint, onAdo
   const [selected, setSelected] = useState<string>()
   const saved = draftID && articleID
   const listPath = saved ? contentQuery(`${path}/image-jobs`, { draft_id: draftID, article_id: articleID }) : null
-  const [list, retryList] = useRequest<{ items: ImageJob[] }>(listPath)
-  const history = reusableImageJobs(list.status === 'success' ? list.data.items : [], purpose)
+  const [list, retryList] = useRequest<{ items: ImageJob[] }>(listPath, { keepData: true })
+  const items = list.status === 'success' ? list.data.items : []
+  const history = reusableImageJobs(items, purpose)
+  const latest = items.find(item => item.purpose === purpose)
+  const pending = items.some(item => item.purpose === purpose && pendingImageJob(item.state))
+  useEffect(() => {
+    if (!pending) return
+    const timer = window.setTimeout(retryList, 5000)
+    return () => window.clearTimeout(timer)
+  }, [pending, list, retryList])
   const cover = purpose === 'cover'
   const current = history.find(item => item.id === selected) ?? (cover ? undefined : history[0])
   const invalid = new TextEncoder().encode(prompt.trim()).length > 2400
@@ -34,7 +42,9 @@ export function ImageGeneration({ path, draftID, articleID, purpose, hint, onAdo
       {saved && list.status === 'loading' && <Spin size="small" />}
       {list.status === 'error' && <Alert type="error" showIcon title={errorText(list.error)}
         action={<Button size="small" onClick={retryList}>重试</Button>} />}
-      {!cover && !current && list.status === 'success' && <span className="subtle">暂无已生成的配图。可在正文中使用「快速配图」。</span>}
+      {pending && <span role="status"><Spin size="small" /> 图片生成中，完成后将显示在历史记录中。</span>}
+      {latest?.state === 'failed' && <Alert type="error" showIcon title={latest.error || '图片生成失败'} description={imageCost(latest)} />}
+      {!pending && !cover && !current && list.status === 'success' && <span className="subtle">暂无已生成的配图。可在正文中使用「快速配图」。</span>}
       {current && <>
         <img className="oa-generated-image" src={draftAssetURL(path, current.asset_id)} alt={cover ? '历史封面' : '历史配图'} />
         <div className="oa-image-quote"><span>{imageCost(current)}</span>

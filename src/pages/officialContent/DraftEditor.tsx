@@ -25,7 +25,7 @@ import { useObjectURL } from './CoverCrop'
 import { CoverPicker } from './CoverPicker'
 import { ImageGeneration } from './ImageGeneration'
 import { ImageSuggestion } from './ImageSuggestion'
-import { bodyPlan, type ImagePlan } from './imagePlan'
+import { bodyPlan, readImagePlans, saveImagePlans, type ImagePlan } from './imagePlan'
 import { imageCost, pendingImageJob, type ImagePurpose } from './imageJob'
 import { slotPosition } from './imageSlot'
 import { startImage, useImagePolling } from './useImagePolling'
@@ -103,27 +103,18 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   const [copy, setCopy] = useState(false)
   const [pushing, setPushing] = useState(false)
   const imageKey = entry.article.id ?? 'new-' + index
-  const recoveryKey = initialDraft && 'id' in initialDraft ? 'oa:images:' + path + '/' + initialDraft.id : ''
+  const storagePrefix = 'oa:image-links:' + path + '/'
+  const recoveryKey = initialDraft && 'id' in initialDraft ? storagePrefix + initialDraft.id : ''
   const [images, setImages] = useState<Record<string, ImagePlan[]>>(() => {
     if (initialImages.length) return { [imageKey]: initialImages }
-    if (!recoveryKey) return {}
-    try { return JSON.parse(sessionStorage.getItem(recoveryKey) || '{}') }
-    catch { return {} }
+    return recoveryKey ? readImagePlans(recoveryKey) : {}
   })
   const plans = images[imageKey] ?? []
   const submitting = plans.some(plan => plan.submitting)
   const hasImageJobs = entries.some(({ article }, i) =>
-    images[article.id ?? 'new-' + i]?.some(plan => plan.job || plan.submitting))
+    images[article.id ?? 'new-' + i]?.some(plan => plan.submitting || (plan.job && plan.job.state !== 'failed')))
   useEffect(() => {
-    if (!recoveryKey) return
-    const tasks = Object.entries(images).flatMap(([key, items]) => {
-      const jobs = items.filter(item => item.job).map(item => ({ ...item, submitting: false, reveal: false }))
-      return jobs.length ? [[key, jobs]] : []
-    })
-    try {
-      if (tasks.length) sessionStorage.setItem(recoveryKey, JSON.stringify(Object.fromEntries(tasks)))
-      else sessionStorage.removeItem(recoveryKey)
-    } catch { /* Private browsing may disable session storage. */ }
+    if (recoveryKey) saveImagePlans(recoveryKey, images)
   }, [images, recoveryKey])
   const [imagePurpose, setImagePurpose] = useState<ImagePurpose>()
   const coverPlan = plans.find(plan => plan.purpose === 'cover')
@@ -524,7 +515,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   function generateCover(prompt: string, currentEntry = entry) {
     setImagePurpose(undefined)
     const plan: ImagePlan = { id: coverPlan?.id ?? crypto.randomUUID(), purpose: 'cover', prompt,
-      requestID: coverPlan?.prompt === prompt ? coverPlan.requestID : undefined }
+      requestID: coverPlan?.prompt.trim() === prompt.trim() ? coverPlan.requestID : undefined }
     if (coverPlan) changeImage(coverPlan.id, { ...plan, job: undefined, error: undefined })
     else suggestImages([plan])
     void generateImage(plan, currentEntry)
@@ -545,6 +536,13 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
 
   async function submitImage(plan: ImagePlan, draftID: string, articleID: string): Promise<ImagePlan> {
     const requestID = plan.requestID ?? crypto.randomUUID()
+    const pendingPlan = { ...plan, requestID, submitting: true, job: undefined, error: undefined }
+    // 新建稿和新增文章在保存后才有正式 ID，先按这个 ID 留下可手动重试的请求。
+    const key = storagePrefix + draftID
+    const stored = readImagePlans(key)
+    stored[articleID] = [...(stored[articleID] ?? []).filter(item => item.id !== plan.id), pendingPlan]
+    saveImagePlans(key, stored)
+    if (articleID === imageKey) changeImage(plan.id, pendingPlan)
     try {
       const job = await startImage(path, workspace.tenant_id, {
         draft_id: draftID, article_id: articleID, purpose: plan.purpose, prompt: plan.prompt.trim(),
@@ -563,7 +561,6 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       changeImage(plan.id, { submitting: false })
       return
     }
-    changeImage(plan.id, { submitting: true, error: undefined })
     changeImage(plan.id, await submitImage(plan, platformDraft.id, entry.article.id))
   }
 

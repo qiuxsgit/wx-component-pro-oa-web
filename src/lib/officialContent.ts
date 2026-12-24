@@ -123,7 +123,9 @@ export const platformDraftEditorPath = (path: ApiPath, id?: string) =>
   `${editorPath(path)}${id ? `?${new URLSearchParams({ draft_id: id })}` : ''}`
 export const platformDraftPath = (path: ApiPath, id: string): ApiPath =>
   `${path}/platform-drafts/${encodeURIComponent(id)}`
-export const draftAssetURL = (path: ApiPath, id: string) => operationURL(`${path}/draft-assets/${encodeURIComponent(id)}`)
+// 只引用稳定的鉴权入口，让浏览器在每次读取时跟随临时重定向。
+export const draftAssetPath = (path: ApiPath, id: string): ApiPath => `${path}/draft-assets/${encodeURIComponent(id)}`
+export const draftAssetURL = (path: ApiPath, id: string) => operationURL(draftAssetPath(path, id))
 export const contentQuery = (path: ApiPath, params: Record<string, string | number>): ApiPath =>
   `${path}?${new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))}`
 

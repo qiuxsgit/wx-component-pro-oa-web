@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { imageApi, type ApiPath } from '../../lib/api'
 import { imageCost, pendingImageJob } from './imageJob'
 import type { ImagePlan } from './imagePlan'
-import { materialURL, contentQuery, type ContentItem } from '../../lib/officialContent'
+import { materialURL, contentQuery, draftAssetPath, type ContentItem } from '../../lib/officialContent'
 import { ContentList, useContentList } from './ContentList'
 import { CoverCrop } from './CoverCrop'
 
@@ -40,7 +40,7 @@ export function CoverPicker({ path, cover, original, onCrop, onSelect, focused, 
     setLoading(true)
     setError('')
     try {
-      const blob = await imageApi(`${path}/draft-assets/${encodeURIComponent(original)}`)
+      const blob = await imageApi(draftAssetPath(path, original))
       setFile(new File([blob], 'cover-original', { type: blob.type }))
     } catch { setError('无法读取封面原图，请重试。') }
     finally { setLoading(false) }
@@ -69,7 +69,7 @@ export function CoverPicker({ path, cover, original, onCrop, onSelect, focused, 
     </div>
     {!generating && !disabled && (canSelect || onGenerate) && <div className="oa-cover-actions">
       {canSelect && <Button type="link" size="small" onClick={() => setMaterials(true)}>选择素材</Button>}
-      {onGenerate && <Button type="link" size="small" aria-label="AI 生成封面" onClick={onGenerate}>{issue ? '重新生成' : 'AI 生成'}</Button>}
+      {onGenerate && <Button type="link" size="small" aria-label="AI 生成封面" onClick={onGenerate}>{plan?.requestID ? '重试生成' : issue ? '重新生成' : 'AI 生成'}</Button>}
     </div>}
     {!generating && issue && <div className="oa-inline-error" role="alert">{issue} {cost}
       <Button type="link" size="small" onClick={onDismiss}>忽略</Button></div>}

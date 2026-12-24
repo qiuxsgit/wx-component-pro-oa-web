@@ -33,12 +33,12 @@ it('submits one image job with the current points and request ID in a single act
   const input = { draft_id: '12', article_id: '35', purpose: 'cover' as const, prompt: '海边' }
   const job = { id: '13', state: 'running', purpose: 'cover', frozen_points: '13' }
   const fetch = vi.fn()
-    .mockResolvedValueOnce(Response.json({ code: 200, data: { points: '13' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { points: '13', quote_id: 'quote-1' } }))
     .mockResolvedValueOnce(Response.json({ code: 200, data: job }))
   vi.stubGlobal('fetch', fetch)
   await expect(startImage('/tenants/1/authorizers/a/content', '2', input, 'same-request')).resolves.toEqual(job)
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/oa/v1/tenants/1/authorizers/a/operations/tenants/1/authorizers/a/content/image-jobs/quote', '/api/oa/v1/tenants/1/authorizers/a/operations/tenants/1/authorizers/a/content/image-jobs'])
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ ...input, points: '13', request_id: 'same-request' })
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ ...input, points: '13', quote_id: 'quote-1', request_id: 'same-request' })
 })
 
 it('does not create a job if no image model is available', async () => {
@@ -51,11 +51,11 @@ it('does not create a job if no image model is available', async () => {
 
 it('聊天配图自动按报价提交一次，报价变化时不自动重试', async () => {
   const fetch = vi.fn()
-    .mockResolvedValueOnce(Response.json({ code: 200, data: { points: '13', exact: true } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { points: '13', quote_id: 'quote-1', exact: true } }))
     .mockResolvedValueOnce(Response.json({ code: 409, message: '报价已变化' }))
   vi.stubGlobal('fetch', fetch)
   const input = { draft_id: '12', article_id: '35', purpose: 'body' as const, prompt: '日出' }
   await expect(startImage('/tenants/1/authorizers/a/content', '2', input, 'request-id')).rejects.toThrow('报价已变化')
   expect(fetch).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ ...input, request_id: 'request-id', points: '13' })
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ ...input, request_id: 'request-id', points: '13', quote_id: 'quote-1' })
 })

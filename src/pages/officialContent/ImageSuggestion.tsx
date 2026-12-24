@@ -89,7 +89,7 @@ export function ImageSuggestion({ plan, path, workspaceID, draftID, articleID, l
       <footer>
         <small>{!saved ? '生成前需保存草稿' : failed ? job && imageCost(job) : '根据提示词生成一张图片'}</small>
         <Button type="primary" size="small" autoInsertSpace={false} icon={failed ? <RedoOutlined /> : undefined}
-          disabled={locked || invalid || !prompt.trim()} onClick={onGenerate}>{plan.fromChat ? '重试' : !saved ? '保存并生成' : failed ? '重新生成' : '生成'}</Button>
+          disabled={locked || invalid || !prompt.trim()} onClick={onGenerate}>{plan.requestID ? '按原请求重试' : plan.fromChat ? '重试' : !saved ? '保存并生成' : failed ? '重新生成' : '生成'}</Button>
       </footer>
     </>}
     {problem && !busy && <div role="alert"><WarningOutlined /> {pending ? '暂时无法获取进度，正在重连。' : problem}</div>}
