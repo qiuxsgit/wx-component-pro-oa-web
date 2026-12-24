@@ -21,7 +21,7 @@ export interface ProjectNode extends Versioned {
   kind: 'dir' | 'text' | 'image'
   updated_at: string
   text?: string
-  image?: string
+  image_url?: string
 }
 
 export const projectsPath = (tid: string): ApiPath => `${workspacePath(tid)}/projects`

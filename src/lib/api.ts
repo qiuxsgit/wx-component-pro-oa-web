@@ -167,3 +167,38 @@ async function readEnvelope<T>(response: Response): Promise<T> {
 export function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : '暂时无法连接，请稍后再试。'
 }
+
+export interface UploadForm {
+  url: string
+  ticket: string
+  provider: 'gfs' | 'oss'
+  fields: Record<string, string>
+}
+
+export async function directUpload(form: UploadForm, file: File) {
+  const body = new FormData()
+  for (const [key, value] of Object.entries(form.fields)) body.set(key, value)
+  body.set('file', file)
+  const failure = new ApiError('图片上传失败，请重新上传。', 502)
+  try {
+    const response = await fetch(form.url, { method: 'POST', credentials: 'omit', body })
+    if (!response.ok) throw failure
+    if (form.provider === 'oss') return form.fields.key
+    // GFS may send the int64 as a JSON number. Preserve its decimal text before parsing.
+    const text = (await response.text()).replace(/("val"\s*:\s*)(\d+)/, '$1"$2"')
+    const result = JSON.parse(text) as { code: number; data?: { val: string } }
+    if (result.code !== 0 || !result.data?.val || !/^[1-9]\d*$/.test(result.data.val)) throw failure
+    return result.data.val
+  } catch {
+    throw failure
+  }
+}
+
+export async function projectPhoto(url: string, name: string, signal?: AbortSignal) {
+  const response = await fetch(url, { credentials: 'omit', signal })
+  const type = response.headers.get('Content-Type')?.split(';')[0]
+  if (!response.ok || (type !== 'image/jpeg' && type !== 'image/png')) {
+    throw new ApiError('项目图片暂时无法读取，请重新引用。', 502)
+  }
+  return new File([await response.arrayBuffer()], name, { type })
+}

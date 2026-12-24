@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify'
 import { standaloneSite } from '../routes'
-import { api, operationURL, type ApiPath } from './api'
+import { api, operationURL, type ApiPath, directUpload, type UploadForm } from './api'
 import { authorizerPath } from './model'
 
 export type MaterialType = 'image' | 'voice' | 'video' | 'news'
@@ -216,10 +216,12 @@ export async function uploadContentFile(path: ApiPath, file: File, kind?: Materi
   return api<{ media_id?: string; view_url?: string; url?: string }>(kind ? `${path}/materials` : `${path}/article-images`, { method: 'POST', body })
 }
 
-export function uploadDraftAsset(path: ApiPath, file: File) {
-  const body = new FormData()
-  body.set('file', file)
-  return api<{ id: string }>(`${path}/draft-assets`, { method: 'POST', body })
+export async function uploadDraftAsset(path: ApiPath, file: File) {
+  const form = await api<UploadForm>(`${path}/draft-assets/prepare`, {
+    method: 'POST', body: { name: file.name, size: file.size, content_type: file.type },
+  })
+  const key = await directUpload(form, file)
+  return api<{ id: string }>(`${path}/draft-assets`, { method: 'POST', body: { ticket: form.ticket, key } })
 }
 
 export function notifyContent(path: ApiPath, view: View) {

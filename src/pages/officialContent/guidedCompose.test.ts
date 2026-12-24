@@ -90,7 +90,9 @@ it('uploads original photos, keeps placement after an earlier failure and report
   const doc = schema.node('doc', {}, ['开头', '步骤', '体验'].map(t => schema.node('paragraph', {}, [schema.text(t)])))
   const names: string[] = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    expect(url).toBe('/api/oa/v1/tenants/1/authorizers/a/operations/tenants/1/authorizers/a/content/draft-assets')
+    if (url.endsWith('/prepare')) return Response.json({ code: 200, data: { provider: 'oss', fields: { key: 'path' }, url: 'https://storage.example/', ticket: 't' } })
+    if (url.endsWith('/draft-assets')) return Response.json({ code: 200, data: { id: String(names.length) } })
+    expect(url).toBe('https://storage.example/')
     const file = (init.body as FormData).get('file') as File
     names.push(file.name)
     if (names.length === 1) return Response.json({ code: 500, message: '上传失败' }, { status: 500 })
