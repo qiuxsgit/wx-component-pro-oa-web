@@ -1,9 +1,11 @@
-import type { Article, PlatformDraft } from '../../lib/officialContent'
+import { safeExternalURL, type Article, type PlatformDraft } from '../../lib/officialContent'
 import { inlineStyleAllowed } from './articleTypography'
 import { cardSelector, readCard } from '../../lib/articleCards'
 
 export interface DraftEntry {
   article: Article
+  original?: Article
+  localID?: string
   cover?: File
   coverOriginal?: File
   coverFetchURL?: string
@@ -22,8 +24,7 @@ export function stageArticle(entries: DraftEntry[], index: number, current: Draf
 }
 
 export function platformArticleInput(item: DraftEntry): Article {
-  const { id, article_type } = item.article
-  const article: Article = { ...editFields(item.article), ...(id ? { id } : {}), ...(article_type ? { article_type } : {}) }
+  const article = editFields(item.article, item.original)
   if (item.uploadedId) article.cover_asset_id = item.uploadedId
   if (article.content_source_url) article.content_source_url = article.content_source_url.trim()
   if (article.content?.includes('data-draft-asset')) {
@@ -71,4 +72,18 @@ export function hasUnsupportedBody(body?: string, platform = false) {
     })
     return !(node.matches('p,h1,h2,h3,h4,h5,h6') && /^text-align\s*:\s*(left|right|center|justify)\s*;?$/i.test(style))
   })
+}
+
+export function articleIssues({ article, cover }: DraftEntry) {
+  const issues: { field: 'title' | 'body' | 'cover' | 'source'; label: string; message: string }[] = []
+  if (!article.title?.trim()) issues.push({ field: 'title', label: '标题', message: '请输入文章标题' })
+  const doc = new DOMParser().parseFromString(article.content ?? '', 'text/html')
+  if (!doc.body.textContent?.trim() && !doc.body.querySelector('img,video,audio,iframe,mpvoice,mpvideo,mp-miniprogram,mp-common-profile')) {
+    issues.push({ field: 'body', label: '正文', message: '请输入正文' })
+  }
+  if (!article.thumb_media_id && !article.cover_asset_id && !cover) issues.push({ field: 'cover', label: '封面', message: '请上传或选择封面' })
+  if (article.content_source_url?.trim() && !safeExternalURL(article.content_source_url.trim())) {
+    issues.push({ field: 'source', label: '有效的原文链接', message: '请输入以 http:// 或 https:// 开头的原文链接' })
+  }
+  return issues
 }

@@ -123,6 +123,23 @@ export const platformDraftEditorPath = (path: ApiPath, id?: string) =>
   `${editorPath(path)}${id ? `?${new URLSearchParams({ draft_id: id })}` : ''}`
 export const platformDraftPath = (path: ApiPath, id: string): ApiPath =>
   `${path}/platform-drafts/${encodeURIComponent(id)}`
+
+type SavedArticle = PlatformDraft & { saved_article_id: string }
+
+export function savePlatformArticle(path: ApiPath, draft: PlatformDraft | undefined, article: Article, original?: Article, beforeID?: string) {
+  if (!draft) return api<SavedArticle>(`${path}/platform-drafts`, { method: 'POST', body: { article } })
+  const articles = `${platformDraftPath(path, draft.id)}/articles` as const
+  if (original?.id) return api<SavedArticle>(`${articles}/${encodeURIComponent(original.id)}`, {
+    method: 'PATCH', body: { article_revision: original.article_revision, article },
+  })
+  return api<SavedArticle>(articles, { method: 'POST', body: { revision: draft.revision, article, before_id: beforeID } })
+}
+
+export function deletePlatformArticle(path: ApiPath, draft: PlatformDraft, articleID: string) {
+  return api<PlatformDraft>(`${platformDraftPath(path, draft.id)}/articles/${encodeURIComponent(articleID)}?revision=${encodeURIComponent(draft.revision)}`,
+    { method: 'DELETE' })
+}
+
 // 只引用稳定的鉴权入口，让浏览器在每次读取时跟随临时重定向。
 export const draftAssetPath = (path: ApiPath, id: string): ApiPath => `${path}/draft-assets/${encodeURIComponent(id)}`
 export async function draftAssetFile(path: ApiPath, id: string, signedURL?: string) {

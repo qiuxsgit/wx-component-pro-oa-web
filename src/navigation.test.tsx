@@ -241,3 +241,15 @@ it('直接打开发布任务，登录交接完成后仍在原子页且移除交�
     router.dispose()
   }
 })
+
+it('账号菜单提供当前空间的 MCP 令牌入口', async () => {
+  vi.mocked(oaAPI).mockResolvedValue(operator)
+  const router = await open(base)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="账号菜单"]')!.click())
+    expect(document.querySelector('a[href$="page=tokens"]')?.getAttribute('href')).toBe('/api/oa/v1/handoff/console?tid=10&appid=wx_a&page=tokens')
+  } finally { act(() => root.unmount()); host.remove(); router.dispose() }
+})

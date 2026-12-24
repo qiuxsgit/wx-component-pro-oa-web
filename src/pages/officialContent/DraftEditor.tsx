@@ -3,13 +3,14 @@ import { Alert, Button, Input, Modal, Radio, Space } from 'antd'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Editor } from '@tiptap/react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorText, type ApiPath } from '../../lib/api'
 import { authorizerPath, type WeChatAccount, type WorkspaceDetail } from '../../lib/model'
 import type { ChatSettingsChange } from '../../lib/officialAi'
-import { commentSetting, contentPagePath, contentPath, dateText, draftAssetURL, draftEditorPath, notifyContent, platformDraftEditorPath, platformDraftPath, previewCover, safeExternalURL, uploadContentFile, uploadDraftAsset, type Article, type Capabilities, type CommentSetting, type Draft, type PlatformDraft } from '../../lib/officialContent'
+import { commentSetting, contentPagePath, contentPath, dateText, deletePlatformArticle, draftAssetURL, draftEditorPath, notifyContent, platformDraftEditorPath, platformDraftPath, previewCover, savePlatformArticle, uploadContentFile, uploadDraftAsset, type Article, type Capabilities, type CommentSetting, type Draft, type PlatformDraft } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
 import { Loading, RequestError, RouteButton, WeChatAccountHeading } from '../../ui'
+import { mcpPushRequest } from '../../routes'
 import { WorkspaceCredits } from '../../WorkspaceCredits'
 import { notifyWorkspaceCredits } from '../../lib/workspaceCredits'
 import { ArticleCard, ArticlePreview, ExternalLink } from './ArticleDetail'
@@ -30,8 +31,9 @@ import { bodyPlan, readImagePlans, saveImagePlans, type ImagePlan } from './imag
 import { imageCost, pendingImageJob, type ImagePurpose } from './imageJob'
 import { slotPosition } from './imageSlot'
 import { startImage, useImagePolling } from './useImagePolling'
-import { editFields, platformArticleInput, platformDraftState, stageArticle, targetDraftSave, type DraftEntry } from './draftEditing'
+import { articleIssues, editFields, platformArticleInput, platformDraftState, stageArticle, targetDraftSave, type DraftEntry } from './draftEditing'
 import { CopyDraftDialog, WechatDraftStatus } from './PlatformDrafts'
+import { DraftPushDialog } from './DraftPushDialog'
 import { RichText } from './RichText'
 import { aiStageLabel } from './thinkingLine'
 import { useAiEditing } from './useAiEditing'
@@ -39,7 +41,6 @@ import './content.css'
 
 export function OfficialDraftEditor({ workspace, appid }: { workspace: WorkspaceDetail; appid: string }) {
   const [search] = useSearchParams()
-  const [handoff, setHandoff] = useState<{ id: string; articleID: string; plans: ImagePlan[] }>()
   const location = useLocation()
   const mediaID = search.get('media_id') ?? undefined
   const draftID = search.get('draft_id') ?? undefined
@@ -50,7 +51,10 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
   const official = account.status === 'success' && account.data.account_type === 1
   const [caps, retryCaps] = useRequest<Capabilities>(official ? `${path}/capabilities` : null)
   const available = caps.status === 'success' && caps.data.draft.available
-  const draftPath = platform ? official && draftID ? platformDraftPath(path, draftID) : null :
+  // 首次保存只替换地址，沿用当前编辑器及其他篇的本地文件。
+  const justCreated = useNavigationType() === 'REPLACE' && draftID && location.state?.createdFrom
+  const editorKey = justCreated || (draftID ? 'draft-' + draftID : mediaID ? 'media-' + mediaID : location.key)
+  const draftPath = platform ? official && draftID && !justCreated ? platformDraftPath(path, draftID) : null :
     available && mediaID ? contentDetail(path, 'drafts', mediaID) : null
   const [draft, retryDraft] = useRequest<Draft | PlatformDraft>(draftPath, { keepData: true })
 
@@ -71,9 +75,7 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
     return gate(<RouteButton type="primary" to={`${contentPagePath(path, 'records')}?job=${initialDraft.active_job_id}`}>微信草稿已锁定，查看任务</RouteButton>)
   }
   const capabilities = caps.status === 'success' ? caps.data : undefined
-  return <DraftWorkspace key={`${path}/${draftID ?? mediaID ?? 'new'}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
-    initialImages={handoff && handoff.id === draftID && handoff.articleID === initialDraft?.articles[location.state?.activeIndex ?? 0]?.id ? handoff.plans : []}
-    onFirstSave={(id, articleID, plans) => setHandoff({ id, articleID, plans })}
+  return <DraftWorkspace key={`${path}/${editorKey}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
     initialIndex={typeof location.state?.activeIndex === 'number' ? location.state.activeIndex : 0} platform={platform}
     canManage={canManage} canPush={available} canAI={canManage && !!capabilities?.ai?.available} />
 }
@@ -82,38 +84,37 @@ type Exit = 'close' | 'reload'
 type Next = number | 'add' | Exit
 type InvalidField = 'title' | 'body' | 'cover' | 'source'
 
-const blank = (): DraftEntry => ({ article: {} })
-const entriesFrom = (draft?: Draft | PlatformDraft) => draft?.articles?.length ? draft.articles.map(article => ({ article })) : [blank()]
+const blank = (): DraftEntry => ({ article: {}, localID: crypto.randomUUID() })
+const entryKey = (item: DraftEntry) => item.article.id ?? item.localID!
+const entriesFrom = (draft?: Draft | PlatformDraft) => draft?.articles?.length ? draft.articles.map((article, i) => ({ article, original: article, localID: 'new-' + i })) : [blank()]
 
-function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialImages, onFirstSave, account, platform, canManage, canPush, canAI }: {
-  initialImages: ImagePlan[]; onFirstSave: (id: string, articleID: string, plans: ImagePlan[]) => void
+function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, platform, canManage, canPush, canAI }: {
   path: ApiPath; workspace: WorkspaceDetail; initialDraft?: Draft | PlatformDraft; initialIndex: number; account: WeChatAccount
   platform: boolean; canManage: boolean; canPush: boolean; canAI: boolean
 }) {
   const [base, setBase] = useState(initialDraft)
   const [entries, setEntries] = useState<DraftEntry[]>(() => entriesFrom(initialDraft))
-  const [index, setIndex] = useState(() => Math.max(0, Math.min(initialIndex, entriesFrom(initialDraft).length - 1)))
-  const [entry, setEntry] = useState<DraftEntry>(() => entriesFrom(initialDraft)[index])
+  const [index, setIndex] = useState(() => Math.max(0, Math.min(initialIndex, entries.length - 1)))
+  const [entry, setEntry] = useState<DraftEntry>(entries[index])
   const [generation, setGeneration] = useState(0)
   const [pending, setPending] = useState<Next>()
   const [removeIndex, setRemoveIndex] = useState<number>()
   const [preview, setPreview] = useState<{ html?: string }>()
+  const [search, setSearch] = useSearchParams()
+  const mcp = mcpPushRequest(search)
   const [push, setPush] = useState(false)
   const [resolve, setResolve] = useState(false)
   const [resolvedMediaID, setResolvedMediaID] = useState('')
   const [copy, setCopy] = useState(false)
   const [pushing, setPushing] = useState(false)
-  const imageKey = entry.article.id ?? 'new-' + index
+  const imageKey = entryKey(entry)
   const storagePrefix = 'oa:image-links:' + path + '/'
-  const recoveryKey = initialDraft && 'id' in initialDraft ? storagePrefix + initialDraft.id : ''
+  const recoveryKey = base && 'id' in base ? storagePrefix + base.id : ''
   const [images, setImages] = useState<Record<string, ImagePlan[]>>(() => {
-    if (initialImages.length) return { [imageKey]: initialImages }
     return recoveryKey ? readImagePlans(recoveryKey) : {}
   })
   const plans = images[imageKey] ?? []
   const submitting = plans.some(plan => plan.submitting)
-  const hasImageJobs = entries.some(({ article }, i) =>
-    images[article.id ?? 'new-' + i]?.some(plan => plan.submitting || (plan.job && plan.job.state !== 'failed')))
   useEffect(() => {
     if (recoveryKey) saveImagePlans(recoveryKey, images)
   }, [images, recoveryKey])
@@ -135,11 +136,19 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   const source = useRef<React.ComponentRef<typeof Input.TextArea>>(null)
   const composeSeed = useRef<{ title?: string; digest?: string }>(undefined)
   const navigate = useNavigate()
+  const location = useLocation()
   const currentDirty = entry.cover !== entries[index].cover || Object.keys(editFields(entry.article, entries[index].article)).length > 0
-  const groupDirty = entries.length !== (base?.articles.length ?? 1) || entries.some((item, i) =>
-    item.cover || Object.keys(editFields(item.article, base?.articles[i])).length > 0)
-  const dirty = currentDirty || groupDirty
-  const currentHasChanges = !!entry.cover || Object.keys(editFields(entry.article, base?.articles[index])).length > 0
+  const groupDirty = !platform && (entries.length !== (base?.articles.length ?? 1) || entries.some((item, i) =>
+    item.cover || Object.keys(editFields(item.article, base?.articles[i])).length > 0))
+  const currentEntries = stageArticle(entries, index, entry)
+  const unsaved = currentEntries.map(item => platform && (
+    !item.article.id && (!!base || entries.length > 1) || !!item.cover || Object.keys(editFields(item.article, item.original)).length > 0))
+  const unsavedCount = unsaved.filter(Boolean).length
+  const pendingImages = currentEntries.map(item => images[entryKey(item)]?.some(plan =>
+    plan.submitting || plan.requestID || (plan.job && plan.job.state !== 'failed')))
+  const hasImageJobs = pendingImages.some(Boolean)
+  const dirty = platform ? unsavedCount > 0 : currentDirty || groupDirty
+  const currentHasChanges = platform ? unsaved[index] : !!entry.cover || Object.keys(editFields(entry.article, base?.articles[index])).length > 0
   const platformDraft = base && 'id' in base ? base : undefined
   const { pushed, locked } = platformDraftState(platformDraft)
   const wechatState = platformDraft?.wechat_state
@@ -273,20 +282,17 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     else proceed(next, platform && !leaving)
   }
 
-  function removeAdded(removed: number) {
+  function removeLocal(removed: number) {
     setImages(previous => {
-      const remaining: Record<string, ImagePlan[]> = {}
-      entries.forEach(({ article }, i) => {
-        const items = previous[article.id ?? 'new-' + i]
-        if (i !== removed && items) remaining[article.id ?? 'new-' + (i > removed ? i - 1 : i)] = items
-      })
+      const remaining = { ...previous }
+      delete remaining[entryKey(entries[removed])]
       return remaining
     })
     const list = entries.filter((_, i) => i !== removed)
     setEntries(list)
     setRemoveIndex(undefined)
     if (removed === index) {
-      const staged = base && list.length === base.articles.length ? list.findIndex((item, i) =>
+      const staged = !platform && base && list.length === base.articles.length ? list.findIndex((item, i) =>
         item.cover || Object.keys(editFields(item.article, base.articles[i])).length > 0) : -1
       switchTo(staged >= 0 ? staged : Math.min(index, list.length - 1), list)
     }
@@ -295,8 +301,18 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
 
   function requestRemove(removed: number) {
     const item = removed === index ? entry : entries[removed]
-    if (item.cover || Object.keys(editFields(item.article)).length > 0) setRemoveIndex(removed)
-    else removeAdded(removed)
+    if (platform && item.article.id || item.cover || Object.keys(editFields(item.article)).length > 0) setRemoveIndex(removed)
+    else removeLocal(removed)
+  }
+
+  async function removeArticle(removed: number) {
+    const id = entries[removed].article.id
+    if (platformDraft && id) {
+      const saved = await deletePlatformArticle(path, platformDraft, id)
+      setBase(saved)
+      notifyContent(path, 'drafts')
+    }
+    removeLocal(removed)
   }
 
   function focusInvalid(field: InvalidField) {
@@ -311,21 +327,9 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     })
   }
 
-  function validate(item: DraftEntry): { field: InvalidField; message: string } | undefined {
-    if (!item.article.title?.trim()) return { field: 'title', message: '请输入文章标题' }
-    const markup = item.article.content ?? ''
-    const doc = new DOMParser().parseFromString(markup, 'text/html')
-    if (!doc.body.textContent?.trim() && !doc.body.querySelector('img,video,audio,iframe,mpvoice,mpvideo,mp-miniprogram,mp-common-profile')) return { field: 'body', message: '请输入正文' }
-    if (!item.article.thumb_media_id && !item.article.cover_asset_id && !item.cover) return { field: 'cover', message: '请上传或选择封面' }
-    if (item.article.content_source_url?.trim() && !safeExternalURL(item.article.content_source_url.trim())) {
-      return { field: 'source', message: '请输入以 http:// 或 https:// 开头的原文链接' }
-    }
-    return undefined
-  }
-
   function checkRequired(current: DraftEntry[], indices: number[]) {
     for (const i of indices) {
-      const invalid = validate(current[i])
+      const invalid = articleIssues(current[i])[0]
       if (!invalid) continue
       if (i !== index) {
         setEntries(current)
@@ -339,47 +343,43 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   }
 
   async function savePlatform(current: DraftEntry[], generate?: ImagePlan) {
-    for (const [i, candidate] of current.entries()) {
-      if (!candidate.cover || candidate.uploadedId) continue
-      const uploaded = await uploadDraftAsset(path, candidate.cover)
-      const staged = { ...candidate, uploadedId: uploaded.id }
-      current[i] = staged
-      if (i === index) setEntry(staged)
-      else setEntries(previous => stageArticle(previous, i, staged))
+    let item = current[index]
+    if (item.cover && !item.uploadedId) {
+      const uploaded = await uploadDraftAsset(path, item.cover)
+      item = { ...item, uploadedId: uploaded.id }
+      setEntry(item)
     }
-    const articles = current.map(platformArticleInput)
-    const saved = await api<PlatformDraft>(platformDraft ? platformDraftPath(path, platformDraft.id) : `${path}/platform-drafts`, {
-      method: platformDraft ? 'PATCH' : 'POST', body: { revision: platformDraft?.revision, articles },
-    })
+    const article = platformArticleInput(item)
+    const beforeID = current.slice(index + 1).find(other => other.article.id)?.article.id
+    const saved = await savePlatformArticle(path, platformDraft, article, item.original, beforeID)
+    const written = saved.articles.find(other => other.id === saved.saved_article_id)
+    if (!written || (item.article.id && item.article.id !== written.id)) throw new ApiError('未能核对保存的文章，请重新读取草稿。', 502)
     notifyContent(path, 'drafts')
-    const articleID = saved.articles[index].id!
-    const result = generate && await submitImage(generate, saved.id, articleID)
-    const nextPlans = result ? [...plans.filter(plan => plan.id !== result.id), result] : plans
-    if (!platformDraft) {
-      if (nextPlans.length) onFirstSave(saved.id, articleID, nextPlans)
-      await navigate(platformDraftEditorPath(path, saved.id), { replace: true, state: { activeIndex: index, fromSave: true } })
-      return
-    }
-    setImages(previous => {
-      const updated = { ...previous }
-      saved.articles.forEach((article, i) => {
-        const key = 'new-' + i
-        if (article.id && updated[key]) {
-          updated[article.id] = i === index ? nextPlans : updated[key]
-          delete updated[key]
-        }
-      })
-      return updated
-    })
-    const list = entriesFrom(saved).map((item, i) => ({ ...item, coverOriginal: current[i]?.coverOriginal }))
+    // 回执中的其他篇可能已被别人修改。它们的本地输入与原版本必须始终成对保留。
+    const next = { article: written, original: written, coverOriginal: item.coverOriginal }
     setBase(saved)
-    setEntries(list)
-    setEntry(list[index])
-    if (list[index].article.content !== articles[index].content) {
+    setEntries(stageArticle(current, index, next))
+    setEntry(next)
+    if (written.content !== (article.content ?? item.article.content)) {
       ai.reset()
       remountEditor()
     }
-    setNotice('已保存到平台草稿')
+    const articleID = saved.saved_article_id
+    if (imageKey !== articleID) {
+      setImages(previous => {
+        const updated = { ...previous, [articleID]: previous[imageKey] ?? [] }
+        delete updated[imageKey]
+        return updated
+      })
+    }
+    if (!platformDraft) {
+      await navigate(platformDraftEditorPath(path, saved.id), { replace: true, state: { fromSave: true, createdFrom: location.key } })
+    }
+    if (generate) {
+      const result = await submitImage(generate, saved.id, articleID)
+      setImages(previous => ({ ...previous, [articleID]: (previous[articleID] ?? []).map(plan => plan.id === result.id ? result : plan) }))
+    }
+    setNotice('当前篇已保存')
   }
 
   async function save(generate?: ImagePlan, currentEntry = entry) {
@@ -456,29 +456,39 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
         remountEditor()
       }
       setNotice('已保存到微信')
-    } catch (cause) { setFailure(errorText(cause)) } finally { setSaving(false) }
+    } catch (cause) {
+      if (generate) changeImage(generate.id, { submitting: false })
+      setFailure(errorText(cause))
+    } finally { setSaving(false) }
   }
 
-  function requestPush() {
-    if (!platformDraft || hasImageJobs || dirty || !canPush || pushPending || locked) return
-    const current = stageArticle(entries, index, entry)
-    if (checkRequired(current, current.map((_, i) => i))) setPush(true)
+  function closePush() {
+    setPush(false)
+    if (mcp) {
+      const params = new URLSearchParams(search)
+      params.delete('mcp_push')
+      params.delete('mcp_revision')
+      setSearch(params, { replace: true })
+    }
   }
 
-  async function sendToWechat() {
+  async function sendToWechat(revision: string) {
     if (!platformDraft) return
     setPushing(true)
     setNotice('')
     setFailure('')
     try {
       const saved = await api<PlatformDraft>(`${platformDraftPath(path, platformDraft.id)}/push`, {
-        method: 'POST', body: { revision: platformDraft.revision },
+        method: 'POST', body: { revision, ...(mcp && { mcp_push: mcp.id }) },
       })
       setBase(saved)
       notifyContent(path, 'drafts')
       notifyContent(path, 'wechat-drafts')
-      const failed = saved.articles.findIndex(article => article.id && article.id === saved.failed_article_id)
-      if (failed >= 0 && failed !== index) switchTo(failed, entries)
+      const list = entriesFrom(saved)
+      const target = saved.failed_article_id || entry.article.id
+      const next = Math.max(0, list.findIndex(item => item.article.id === target))
+      setEntries(list)
+      switchTo(next, list)
       if (saved.push_error) setFailure(saved.push_error)
       if (saved.wechat_state === 'pushed' && platformDraftState(saved).pushed) setNotice('已推送到微信草稿箱')
     } finally { setPushing(false) }
@@ -521,7 +531,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   function setCoverAsset(asset: string, coverFetchURL?: string) {
     if (ai.chatting) ai.stop()
     if (coverPlan) changeImage(coverPlan.id)
-    setEntry(previous => ({ coverFetchURL, article: { ...previous.article, cover_asset_id: asset, thumb_media_id: '', thumb_url: '' } }))
+    setEntry(previous => ({ localID: previous.localID, original: previous.original, coverFetchURL, article: { ...previous.article, cover_asset_id: asset, thumb_media_id: '', thumb_url: '' } }))
     setFieldError(undefined)
     setNotice('')
   }
@@ -555,7 +565,6 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     if (!platformDraft || !entry.article.id) {
       changeImage(plan.id, { submitting: true })
       await save(plan, currentEntry)
-      changeImage(plan.id, { submitting: false })
       return
     }
     changeImage(plan.id, await submitImage(plan, platformDraft.id, entry.article.id))
@@ -599,7 +608,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   const creatingCopy = !platform && !!base && entries.length > base.articles.length
   const canStage = pending !== undefined && pending !== 'close' && pending !== 'reload' &&
     (!base || entries.length > base.articles.length || pending === 'add')
-  const canPushRevision = !hasImageJobs && !!platformDraft && canPush && !dirty && !saving && !pushPending && (!pushed || needsRepush)
+  const canPushRevision = !aiBusy && !hasImageJobs && !!platformDraft && canPush && !dirty && !saving && !pushPending && (!pushed || needsRepush)
   const composing = aiState?.status === 'running' && !!aiState.request.guided
   const layout = aiState?.status === 'done' ? aiState.layout : undefined
   const showChat = canAI && !readOnly && !!editor
@@ -620,8 +629,8 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
 
   const saveButton = canManage && !locked && <Button type={canPushRevision ? 'default' : 'primary'}
     loading={saving}
-    disabled={readOnly || submitting || composing || pushing || refreshRequired || !!base && (platform ? !dirty : !creatingCopy && !currentHasChanges)}
-    onClick={() => void save()}>{creatingCopy ? '保存为新草稿' : '保存草稿'}</Button>
+    disabled={readOnly || submitting || composing || pushing || refreshRequired || !!base && !creatingCopy && !currentHasChanges}
+    onClick={() => void save()}>{platform ? '保存当前篇' : creatingCopy ? '保存为新草稿' : '保存草稿'}</Button>
   const heading = <div className="oa-document-heading">
     <textarea ref={title} className="oa-draft-title" aria-label="标题" placeholder="请输入标题" rows={1} maxLength={32}
       value={entry.article.title ?? ''} readOnly={saving || pushing || readOnly || refreshRequired}
@@ -655,7 +664,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     <header className="oa-editor-header">
       <WeChatAccountHeading account={account} />
       <div className="oa-editor-status" role="status">{saving ? '正在保存…' : pushing ? '正在推送…' :
-        notice || (dirty ? '有未保存的修改' : base ? platform ? '已保存' : '已保存到微信' : '新建图文')}</div>
+        unsavedCount ? [notice, `${unsavedCount} 篇未保存`].filter(Boolean).join(' · ') : notice || (dirty ? '有未保存的修改' : base ? platform ? '已保存' : '已保存到微信' : '新建图文')}</div>
       <Space size={8}>
         <Button type="text" aria-pressed={focusMode} disabled={aiBusy || !!aiState?.paragraphs}
           icon={focusMode ? <FullscreenExitOutlined aria-hidden /> : <FullscreenOutlined aria-hidden />}
@@ -666,7 +675,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
         <Button icon={<EyeOutlined aria-hidden />} onClick={() => setPreview({})}>预览</Button>
         {base && (failure || refreshRequired) && <Button disabled={saving} onClick={() => go('reload')}>重新读取</Button>}
         {platform && canManage && !locked && <Button type={canPushRevision ? 'primary' : 'default'}
-          icon={<UploadOutlined aria-hidden />} loading={pushing} disabled={!canPushRevision} onClick={requestPush}>推送到微信</Button>}
+          icon={<UploadOutlined aria-hidden />} loading={pushing} disabled={!canPushRevision} onClick={() => setPush(true)}>推送到微信</Button>}
         <Button type="text" aria-label="关闭编辑页" icon={<CloseOutlined aria-hidden />} onClick={() => go('close')} />
       </Space>
     </header>
@@ -676,11 +685,11 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
           <div className="oa-group-heading">
             <h2>本组文章 <span>{entries.length} / 8</span></h2>
           </div>
-          <div className="oa-editor-articles">{entries.map((item, i) =>
-            <div className="oa-editor-row" key={i}>
-              <EditorCard path={path} entry={i === index ? entry : item} index={i} active={i === index} onClick={() => go(i)} />
+          <div className="oa-editor-articles">{currentEntries.map((item, i) =>
+            <div className="oa-editor-row" key={platform ? entryKey(item) : i}>
+              <EditorCard path={path} entry={item} unsaved={unsaved[i]} pending={pendingImages[i]} index={i} active={i === index} onClick={() => go(i)} />
               {canManage && !locked && entries.length > 1 && (platform || i >= (base?.articles.length ?? 0)) &&
-                <Button type="text" size="small" disabled={saving || pushing || submitting} icon={<CloseOutlined aria-hidden />}
+                <Button type="text" size="small" disabled={saving || pushing || submitting || !!(platformDraft && item.article.id && platformDraft.articles.length === 1)} icon={<CloseOutlined aria-hidden />}
                   aria-label={`移除第 ${i + 1} 篇`} title={platform ? '移除文章' : '移除未保存的文章'} onClick={() => requestRemove(i)} />}
             </div>)}</div>
           {canManage && !locked && <Button block type="dashed" icon={<PlusOutlined aria-hidden />}
@@ -743,6 +752,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
                   if (ai.chatting) ai.stop()
                   if (coverPlan) changeImage(coverPlan.id)
                   setEntry(previous => ({
+                    localID: previous.localID, original: previous.original,
                     article: { ...previous.article, thumb_media_id: '', thumb_url: '', ...(platform ? { cover_asset_id: '' } : {}) },
                     cover: file, coverOriginal,
                   }))
@@ -751,7 +761,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
                 onSelect={item => {
                   if (ai.chatting) ai.stop()
                   if (coverPlan) changeImage(coverPlan.id)
-                  setEntry(previous => ({ article: { ...previous.article, thumb_media_id: item.media_id, thumb_url: '', ...(platform ? { cover_asset_id: '' } : {}) } }))
+                  setEntry(previous => ({ localID: previous.localID, original: previous.original, article: { ...previous.article, thumb_media_id: item.media_id, thumb_url: '', ...(platform ? { cover_asset_id: '' } : {}) } }))
                   setFieldError(undefined)
                 }} />
               {fieldError?.field === 'cover' && <p className="oa-inline-error">{fieldError.message}</p>}
@@ -814,16 +824,15 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       ...(canStage ? [<Button key="stage" onClick={() => proceed(pending, true)}>暂存本篇并切换</Button>] : []),
       <Button key="discard" danger type="primary" onClick={() => proceed(pending)}>{pending === 'close' ? '放弃修改并关闭' : pending === 'reload' ? '放弃修改并重新读取' : '放弃修改并切换'}</Button>,
     ]}><p>{pending === 'close' || pending === 'reload' ? '离开当前编辑状态后，未保存的输入将丢失。' : '切换后，这篇文章将恢复到上一次保存或暂存的内容。'}</p></Modal>}
-    {removeIndex !== undefined && <Modal open centered title="移除文章" okText="移除文章" cancelText="取消"
-      okButtonProps={{ danger: true }} onCancel={() => setRemoveIndex(undefined)} onOk={() => removeAdded(removeIndex)}>
-      <p>{platform ? `下一次保存时将从平台草稿移除第 ${removeIndex + 1} 篇文章。` : `第 ${removeIndex + 1} 篇文章的内容将丢失。`}</p>
-    </Modal>}
-    {platformDraft && copy && <CopyDraftDialog path={path} id={platformDraft.id} onClose={() => setCopy(false)} />}
-    {push && <ConfirmAction title={platformDraft?.wechat_media_id ? '更新微信草稿' : '推送到微信草稿箱'} okText="确认推送"
-      onClose={() => setPush(false)} run={sendToWechat}>
-      <p>将当前保存版本推送到「{account.nick_name || account.appid}」的微信草稿箱。</p>
-      <ul className="oa-publish-titles">{base?.articles.map((article, i) => <li key={i}>{article.title || '未命名文章'}</li>)}</ul>
+    {removeIndex !== undefined && <ConfirmAction title="移除文章" okText="移除文章" danger onClose={() => setRemoveIndex(undefined)}
+      run={() => removeArticle(removeIndex)}>
+      <p>第 {removeIndex + 1} 篇「{currentEntries[removeIndex].article.title || '未命名文章'}」
+        {platform && entries[removeIndex].article.id ? '将立即从平台草稿移除，本篇未保存的修改也会丢失。' : '的本地内容将丢失。'}</p>
     </ConfirmAction>}
+    {platformDraft && copy && <CopyDraftDialog path={path} id={platformDraft.id} onClose={() => setCopy(false)} />}
+    {platformDraft && (push || mcp) && <DraftPushDialog path={path} id={platformDraft.id} account={account} mcp={mcp}
+      disabled={!canPush || !canManage || saving || dirty || hasImageJobs || aiBusy}
+      pushing={pushing} onClose={closePush} onConfirm={sendToWechat} />}
     {platformDraft && resolve && <ConfirmAction title="核对微信草稿" okText={resolvedMediaID.trim() ? '关联草稿' : '解除待核对'}
       danger={!resolvedMediaID.trim()} onClose={() => setResolve(false)} run={async () => {
         const id = resolvedMediaID.trim()
@@ -839,8 +848,8 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
   </div>
 }
 
-function EditorCard({ path, entry, index, active, onClick }: {
-  path: ApiPath; entry: DraftEntry; index: number; active: boolean; onClick: () => void
+function EditorCard({ path, entry, index, active, onClick, unsaved, pending }: {
+  path: ApiPath; entry: DraftEntry; index: number; active: boolean; onClick: () => void; unsaved: boolean; pending?: boolean
 }) {
   const cover = useObjectURL(entry.cover)
   const button = useRef<HTMLButtonElement>(null)
@@ -849,5 +858,6 @@ function EditorCard({ path, entry, index, active, onClick }: {
   }, [active])
   return <button ref={button} className="oa-article-select" aria-pressed={active} type="button" onClick={onClick}>
     <ArticleCard path={path} article={entry.article} cover={cover} index={index} />
+    {(unsaved || pending) && <small className="oa-article-state">{[unsaved && '未保存', pending && '图片待处理'].filter(Boolean).join(' · ')}</small>}
   </button>
 }

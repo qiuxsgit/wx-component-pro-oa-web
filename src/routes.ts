@@ -36,12 +36,20 @@ export function oaPath({ tid, appid, page }: Target): string {
   return page === 'overview' ? base : `${base}/${page}`
 }
 
-export function consoleUserPath(target: Target, page: 'profile' | 'notifications' | 'logout') {
+export function consoleUserPath(target: Target, page: 'profile' | 'tokens' | 'notifications' | 'logout') {
   return consolePath(target) + '&page=' + page
 }
 
 export function dispatchPath(tid: string, appid: string) {
   return consolePath({ tid, appid, page: 'overview' }) + '&page=dispatch'
+}
+
+export function mcpPushRequest(params: URLSearchParams) {
+  const id = params.get('mcp_push')
+  const revision = params.get('mcp_revision')
+  if (params.getAll('draft_id').length === 1 && positiveID(params.get('draft_id')!) && !params.has('media_id') &&
+    params.getAll('mcp_push').length === 1 && id && /^[A-Za-z0-9_-]{1,128}$/.test(id) &&
+    params.getAll('mcp_revision').length === 1 && revision && positiveID(revision)) return { id, revision }
 }
 
 function businessQuery(page: Target['page'], search: string) {
@@ -54,8 +62,14 @@ function businessQuery(page: Target['page'], search: string) {
   } else if (page === 'editor') {
     const draft = unique('draft_id')
     const media = unique('media_id')
-    if (draft && positiveID(draft)) result.set('draft_id', draft)
-    else if (media && /^[A-Za-z0-9_-]{1,256}$/.test(media)) result.set('media_id', media)
+    if (draft && positiveID(draft)) {
+      result.set('draft_id', draft)
+      const push = mcpPushRequest(params)
+      if (push) {
+        result.set('mcp_push', push.id)
+        result.set('mcp_revision', push.revision)
+      }
+    } else if (media && /^[A-Za-z0-9_-]{1,256}$/.test(media)) result.set('media_id', media)
   }
   return result
 }

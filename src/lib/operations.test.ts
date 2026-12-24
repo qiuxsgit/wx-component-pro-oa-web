@@ -26,7 +26,7 @@ it('独立域重登隔离账号、栏目和草稿，交接参数不入存储，�
   expect(resumePath(target, '?oa_handoff=1')).toBe(account + '/editor')
 })
 
-it.each([['editor', 'draft_id=123'], ['editor', 'media_id=wx_12'], ['content/records', 'job=57']] as const)(
+it.each([['editor', 'draft_id=123'], ['editor', 'draft_id=123&mcp_push=AbC_123-4&mcp_revision=5'], ['editor', 'media_id=wx_12'], ['content/records', 'job=57']] as const)(
   '交接失败后重试仍能恢复 %s 的 %s', (page, query) => {
     const current = { ...target, page }
     loginPath(current, '?' + query)
@@ -130,4 +130,11 @@ it('优先复用随封面返回的地址，过期后只刷新一次', async () =
   expect(fetch.mock.calls[2][0]).toBe(base + content + '/draft-assets/87?use=fetch')
   expect(fetch.mock.calls[3][0]).toBe(url)
   expect(fetch).toHaveBeenCalledTimes(4)
+})
+
+it('编辑器只恢复同一篇组中完整、唯一的 MCP 确认参数', () => {
+  for (const extra of ['mcp_push=a', 'mcp_push=a&mcp_push=b&mcp_revision=2', 'mcp_push=a&mcp_revision=0', 'mcp_push=%2F&mcp_revision=1']) {
+    loginPath(target, '?draft_id=42&' + extra)
+    expect(resumePath(target, '?oa_handoff=1')).toBe(account + '/editor?draft_id=42')
+  }
 })

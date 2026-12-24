@@ -141,6 +141,7 @@ function UserActions({ target, operator }: { target: Target; operator: Operator 
       popupRender={menu => <div className="top-bar-popup"><div className="top-bar-popup-identity"><AccountIdentity account={operator} /></div>{menu}</div>}
       menu={{ items: [
         { key: 'profile', icon: <SafetyOutlined aria-hidden />, label: <a href={consoleUserPath(target, 'profile')}>个人设置</a> },
+        { key: 'tokens', icon: <KeyOutlined aria-hidden />, label: <a href={consoleUserPath(target, 'tokens')}>MCP 令牌</a> },
         { key: 'logout', icon: <LogoutOutlined aria-hidden />, label: <a href={consoleUserPath(target, 'logout')}>退出登录</a> },
       ], onKeyDown: event => {
         if (event.key !== 'Escape') return

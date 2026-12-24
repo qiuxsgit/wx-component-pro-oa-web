@@ -21,16 +21,16 @@ it('preserves unchanged original markup and reuses a staged cover ID', () => {
   expect(editFields(next, previous)).toEqual({ title: '新标题', thumb_media_id: 'uploaded' })
 })
 
-it('persists incomplete platform articles with stable IDs and GFS cover references', () => {
+it('sends editable fields without identity or presentation data', () => {
   expect(platformArticleInput({ article: { id: '9007199254740993', title: '', url: 'https://example.test', content: '<p>尚未完成</p>' }, uploadedId: '12' }))
-    .toEqual({ id: '9007199254740993', title: '', content: '<p>尚未完成</p>', cover_asset_id: '12' })
+    .toEqual({ title: '', content: '<p>尚未完成</p>', cover_asset_id: '12' })
   expect(editFields({ cover_asset_id: 'new' }, { cover_asset_id: 'old' })).toEqual({ cover_asset_id: 'new' })
 })
 
-it('retains unsupported legacy article types across group saves and drops publication fields', () => {
+it('excludes article type and publication fields from single-article writes', () => {
   expect(platformArticleInput({ article: {
     id: '15', article_type: 'newspic', title: '旧稿', article_url: 'https://example.test/published',
-  } })).toEqual({ id: '15', article_type: 'newspic', title: '旧稿' })
+  } })).toEqual({ title: '旧稿' })
 })
 
 it('uses exact pushed revision and locks confirmed or unverified releases', () => {
@@ -51,4 +51,9 @@ it('编辑器没有直接发布入口，微信稿执行时不会冻结平台新�
   for (const wechat_state of ['publishing', 'publish_unknown', 'published']) {
     expect(platformDraftState({ id: '12', articles: [], revision: 'latest', pushed_revision: 'older', wechat_state }).locked).toBe(false)
   }
+})
+
+it('只提交相对本篇原版本改变的字段，保留显式清空', () => {
+  const original = { id: '42', article_revision: 'v1', title: '原题', content: '<section>旧正文</section>', digest: '原摘要' }
+  expect(platformArticleInput({ article: { ...original, title: '新题', digest: '' }, original })).toEqual({ title: '新题', digest: '' })
 })
