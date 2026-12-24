@@ -120,7 +120,7 @@ function FanList({ path, tags, value, onChange, refresh, initial, canManage, mas
           <Button onClick={() => open?.({ action: 'remove', openids: value })}>移除标签</Button></>}
         {mass && <Tooltip title={!page.can_mass ? '需认证服务号和微信群发授权' : value.length < 2 ? '指定粉丝群发至少选择 2 人' : '前往微信草稿选择图文'}>
           <Button type="primary" icon={<SendOutlined />} disabled={!page.can_mass || value.length < 2} onClick={() =>
-            void navigate(contentPagePath(path) + '?view=wechat-drafts', { state: { fanPath: path, fanOpenIDs: value } })}>去微信草稿群发</Button></Tooltip>}
+            void navigate(contentPagePath(path, 'wechat-drafts'), { state: { fanPath: path, fanOpenIDs: value } })}>去微信草稿群发</Button></Tooltip>}
       </div> : <div className="ops"><b>粉丝列表</b><span className="subtle">{states.find(s => s.value === filter.status)?.label} · {count(page.total)} 条</span>
         <div className="grow" />{!mini && <div className="key"><span><TagOutlined /> 本地标签</span><span><WechatOutlined /> 微信标签</span><span><LinkOutlined /> 已关联</span></div>}</div>}
       <div className={'tablebox' + (mini ? ' mini' : '')}><table className={mini ? '' : 'people'}>

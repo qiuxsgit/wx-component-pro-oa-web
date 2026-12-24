@@ -6,7 +6,7 @@ import { api, errorText, type ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
 import { contentPagePath, contentQuery, notifyContent, platformDraftEditorPath, previewCover, statusLabels, type Capability, type ContentItem, type PublishJob } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
-import { Loading, RequestError } from '../../ui'
+import { Loading, RequestError, RouteButton } from '../../ui'
 import { ArticleDetail, PublishStatus } from './ArticleDetail'
 import { ArticleGroups, ConfirmAction } from './ContentActions'
 import { ContentList, contentDetail, useContentList } from './ContentList'
@@ -170,7 +170,7 @@ function JobDialog({ path, id, account, access, reload, onClose }: {
         {manage && canQuery && <Button loading={refreshing} icon={<ReloadOutlined aria-hidden />} onClick={() => void refresh()}>查询微信状态</Button>}
         {manage && job.status === 'unknown' && !job.resolved_at &&
           <Button onClick={() => { setPublishedID(''); setResolve(true) }}>核对发布结果</Button>}
-        {manage && job.status === 'failed' && <Button href={contentPagePath(path) + '?view=wechat-drafts'}>返回微信草稿</Button>}
+        {manage && job.status === 'failed' && <RouteButton to={contentPagePath(path, 'wechat-drafts')}>返回微信草稿</RouteButton>}
         <TaskButtons path={path} job={job} access={access} detail reload={update} />
       </Space>
     </>} />

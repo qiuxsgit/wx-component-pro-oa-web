@@ -5,7 +5,7 @@ describe('official account content', () => {
   const path = contentPath('14', 'wxexample')
   const prefix = '/api/oa/v1/tenants/14/authorizers/wxexample/operations'
   it('keeps draft and cover IDs opaque', () => {
-    expect(draftEditorPath(path, 'x+/?')).toBe('/oa/tenants/14/authorizers/wxexample/editor?media_id=x%2B%2F%3F')
+    expect(draftEditorPath(path, 'x+/?')).toBe('/tenants/14/authorizers/wxexample/editor?media_id=x%2B%2F%3F')
     expect(previewCover(path, { thumb_media_id: 'x+/?' })).toBe(`${prefix}${path}/materials/file?type=image&media_id=x%2B%2F%3F`)
   })
 
@@ -23,7 +23,7 @@ describe('official account content', () => {
   })
 
   it('opens a platform draft separately and uses its stable asset ID when previewing its cover', () => {
-    expect(platformDraftEditorPath(path, '9007199254740993')).toBe('/oa/tenants/14/authorizers/wxexample/editor?draft_id=9007199254740993')
+    expect(platformDraftEditorPath(path, '9007199254740993')).toBe('/tenants/14/authorizers/wxexample/editor?draft_id=9007199254740993')
     expect(draftAssetURL(path, '9007199254740993')).toBe(`${prefix}${path}/draft-assets/9007199254740993`)
     expect(previewCover(path, { cover_asset_id: '9007199254740993', thumb_url: 'https://cdn.example/old.png' }))
       .toBe(`${prefix}${path}/draft-assets/9007199254740993`)

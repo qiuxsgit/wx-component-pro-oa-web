@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { dispatchPath, loginPath, resumePath, switchedPath } from '../routes'
+import { dispatchPath, loginPath, resumePath, oaPath } from '../routes'
 import { api, operationURL } from './api'
 import { contentPath, draftAssetFile, draftAssetURL, platformDraftEditorPath, sanitizedArticle, uploadDraftAsset } from './officialContent'
 import { platformArticleInput } from '../pages/officialContent/draftEditing'
@@ -21,22 +21,29 @@ it('独立域重登隔离账号、栏目和草稿，交接参数不入存储，�
   expect(start).toBe(`/api/oa/v1/handoff/start?tid=${target.tid}&appid=wx_a&page=editor`)
   expect(Object.values(sessionStorage)).toEqual(['draft_id=123'])
   expect(resumePath({ ...target, appid: 'wx_b' }, '?oa_handoff=1')).not.toContain('?')
-  expect(resumePath({ ...target, page: 'content' }, '?oa_handoff=1')).not.toContain('?')
+  expect(resumePath({ ...target, page: 'content/records' }, '?oa_handoff=1')).not.toContain('?')
   expect(resumePath(target, '?oa_handoff=1')).toBe(account + '/editor?draft_id=123')
   expect(resumePath(target, '?oa_handoff=1')).toBe(account + '/editor')
 })
 
-it('控制台转交的查询优先，同源登录不带交接参数，切换账号不携带旧发布任务', () => {
-  const page = { ...target, page: 'content' } as const
-  loginPath(page, '?view=materials')
-  const query = '?view=records&job=9007199254740993'
-  expect(resumePath(page, '?oa_handoff=1&' + query.slice(1))).toBe(account + '/content' + query)
-  expect(switchedPath({ ...page, appid: 'wx_b' }, query)).toBe(tenant + '/authorizers/wx_b/content?view=records')
-  expect(loginPath(page, query + '&auth_code=private', false)).toBe(`/oa-entry?tid=${target.tid}&appid=wx_a&page=content&${query.slice(1)}`)
-  expect(loginPath(target, '?media_id=wx_media-0&state=x', false)).toContain('&media_id=wx_media-0')
-  expect(loginPath(target, '?draft_id=1&draft_id=2', false)).not.toContain('draft_id')
+it.each([['editor', 'draft_id=123'], ['editor', 'media_id=wx_12'], ['content/records', 'job=57']] as const)(
+  '交接失败后重试仍能恢复 %s 的 %s', (page, query) => {
+    const current = { ...target, page }
+    loginPath(current, '?' + query)
+    loginPath(current, '?oa_handoff=1')
+    expect(resumePath(current, '?oa_handoff=1')).toBe(oaPath(current) + '?' + query)
+  })
+
+it('按完整子页恢复任务，控制台参数优先，切账号不携带旧任务', () => {
+  const page = { ...target, page: 'content/records' } as const
+  expect(loginPath(page, '?job=42&view=records')).toContain('page=content%2Frecords')
+  expect(resumePath({ ...page, page: 'content/materials' }, '?oa_handoff=1')).toBe(account + '/content/materials')
+  expect(resumePath(page, '?oa_handoff=1&job=9007199254740993')).toBe(account + '/content/records?job=9007199254740993')
+  expect(oaPath({ ...page, appid: 'wx_b' })).toBe(tenant + '/authorizers/wx_b/content/records')
+  loginPath(page, '?job=17&view=materials')
+  expect(resumePath(page, '?oa_handoff=1')).toBe(account + '/content/records?job=17')
+  expect(resumePath(page, '?oa_handoff=1&job=1&job=2')).toBe(account + '/content/records')
   expect(dispatchPath(target.tid, target.appid)).toBe(`/api/oa/v1/handoff/console?tid=${target.tid}&appid=wx_a&page=dispatch`)
-  expect(dispatchPath(target.tid, target.appid, false)).toBe(account + '/dispatch')
 })
 
 it('项目、点数、上传和编辑器使用当前公众号，保存时剥离临时文件地址', async () => {

@@ -12,20 +12,20 @@
 
 | 入口 | 职责 |
 | --- | --- |
-| [src/main.tsx](src/main.tsx)、[Workbench.tsx](src/Workbench.tsx)、[routes.ts](src/routes.ts) | React 入口、账号切换、工作台导航和登录恢复 |
+| [src/main.tsx](src/main.tsx)、[router.tsx](src/router.tsx)、[Workbench.tsx](src/Workbench.tsx)、[routes.ts](src/routes.ts) | React Router 嵌套路由、账号切换、工作台导航和登录恢复 |
 | [src/pages/Operations.tsx](src/pages/Operations.tsx) | 按账号和权限加载运营页面 |
 | [src/pages/officialContent/](src/pages/officialContent/)、[officialMenu/](src/pages/officialMenu/)、[AutoReply.tsx](src/pages/AutoReply.tsx) | 内容管理与编辑器、菜单和自动回复 |
 | [src/pages/AccessKeys.tsx](src/pages/AccessKeys.tsx) 与 [Docs.tsx](src/pages/Docs.tsx) | 公众号开放接口密钥和接入文档 |
 | [src/lib/api.ts](src/lib/api.ts) | 同源请求、会话处理和运营接口地址 |
-| [docker/](docker/) | Nginx 同源路径和独立站配置 |
+| [docker/](docker/) | 独立站 Nginx 配置 |
 
 ## 账号与路由
 
 登录、用户管理、工作空间、成员和微信账号管理统一由服务商提供。公众号页面沿用服务商会话凭证和当前工作空间的成员权限，不设独立注册、登录或用户管理页面。双向服务鉴权由后端负责，详见工作区 `docs/oa-integration.md`。
 
-从微信工作台账号详情进入。公众号工作台提供账号切换、上述运营页面、开放接口访问密钥和接入文档。同一份前端产物支持独立站根路径 `/` 和同源 `/oa/`。独立站从服务商系统设置取得控制台地址，与控制台使用不同主机的 HttpOnly Cookie，通过一次性交接复用服务商会话。不要将会话凭证或一次性 AccessSecret 存入前端持久存储。
+从微信工作台账号详情进入。公众号工作台提供账号切换、上述运营页面、开放接口访问密钥和接入文档。仅部署在独立 HTTPS 主机的根路径 `/`。独立站从服务商系统设置取得控制台地址，与控制台使用不同主机的 HttpOnly Cookie，通过一次性交接复用服务商会话。不要将会话凭证或一次性 AccessSecret 存入前端持久存储。
 
-账号根路径为 `/tenants/:tid/authorizers/:appid`，同源模式增加 `/oa` 前缀。内容页 `/content` 可用 `view` 选择栏目，`view=records&job=…` 定位发布任务。编辑器 `/editor` 使用 `draft_id` 或 `media_id` 恢复草稿。菜单和回复分别位于 `/menu`、`/auto-reply`。旧入口由微信工作台转交。
+账号根路径为 `/tenants/:tid/authorizers/:appid`。内容管理使用 `/content/drafts`、`/content/wechat-drafts`、`/content/materials`、`/content/records`、`/content/settings`。用 `/content/records?job=…` 定位发布任务。编辑器 `/editor` 使用 `draft_id` 或 `media_id` 恢复草稿。菜单和回复分别位于 `/menu`、`/auto-reply`。粉丝和数据分析分别位于 `/fans`、`/analytics`。旧内容地址显示 404。
 
 业务接口使用同源 `/api/oa/v1`。客户端向草稿接口申请短期表单，直接上传到 GFS 或阿里云 OSS 后确认文件。跨域上传和项目原图读取不发送业务会话，部署时按工作台实际来源放行上传 POST、图片 GET 和预检。运营请求、素材文件、项目引用和点数查询均经账号下的 `/operations/tenants/:tid` 路由访问。草稿图片使用同源资产入口鉴权，浏览器跟随 302 直接读取文件，临时地址不写入稿件。项目图片引用与封面再裁剪优先使用详情或生成结果中的公网 OSS 直读地址，封面签名失效后重新鉴权取址一次。OSS 必须放行该工作台来源的 GET。写作助手需要代理支持 SSE 流式响应，上传需支持 multipart。会话过期后只恢复当前页面，写请求不重放。独立站只在当前标签页暂存用于恢复的栏目、发布任务或草稿标识。
 

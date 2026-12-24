@@ -11,10 +11,10 @@ import { parseRoute } from '../routes'
 vi.mock('../lib/api', async original => ({ ...await original<typeof import('../lib/api')>(), api: vi.fn() }))
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks() })
 
-it.each(['fans','analytics'])('支持独立和同源路径 %s', page => {
+it.each(['fans','analytics'])('仅支持独立路径 %s', page => {
   const path = '/tenants/2/authorizers/test/' + page
-  expect(parseRoute(path,true)?.page).toBe(page)
-  expect(parseRoute('/oa'+path,false)?.page).toBe(page)
+  expect(parseRoute(path)?.page).toBe(page)
+  expect(parseRoute('/oa'+path)).toBeNull()
 })
 
 function setup(items: Fan[], scenes: string[] | null) {

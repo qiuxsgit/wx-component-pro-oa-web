@@ -3,23 +3,46 @@ import {
   FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { Link, NavLink, Outlet, useLocation, useMatches, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { AccountIdentity, Brand, BrandProvider, FollowWeChat, RouteButton, useBrand } from './ui'
 import { WorkspaceCredits } from './WorkspaceCredits'
-import { Operations } from './pages/Operations'
 import { ApiError, oaAPI, type Operator } from './lib/api'
-import { consolePath, consoleUserPath, loginPath, resumePath, standaloneSite, oaPath, parseRoute, shouldStartHandoff, switchedPath, type Target } from './routes'
+import { consolePath, consoleUserPath, loginPath, resumePath, oaPath, routeTarget, shouldStartHandoff, type Target } from './routes'
 import { AccessKeys } from './pages/AccessKeys'
-import { Docs } from './pages/Docs'
 
-export function Workbench() {
-  const { pathname } = useLocation()
-  const target = useMemo(() => parseRoute(pathname), [pathname])
-  return <BrandProvider>{target
-    ? <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} />
-    : <Entry><Alert type="info" showIcon title="请从微信工作台的公众号账号详情进入" /></Entry>}
-  </BrandProvider>
+export function Site() {
+  return <BrandProvider><Outlet /></BrandProvider>
+}
+
+export function Home() {
+  return <Entry><Alert type="info" showIcon title="请从微信工作台的公众号账号详情进入" /></Entry>
+}
+
+export function NotFound() {
+  return <Entry><Alert type="warning" showIcon title="404 · 页面不存在" /></Entry>
+}
+
+export function AccountLayout() {
+  const target = routeTarget(useParams(), useMatches().at(-1)?.handle)
+  return target ? <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} /> : <NotFound />
+}
+
+export type AccountContext = {
+  target: Target
+  operator: Operator
+  account: Operator['accounts'][number]
+  switching: boolean
+  switchError: string
+  onSwitch: (appid: string) => void
+}
+
+function canVisit(operator: Operator, page: Target['page']) {
+  if (page === 'access-keys') return operator.can_manage_keys
+  if (page === 'content/settings') return operator.permissions?.some(p => p === 'oa.content.manage' || p === 'oa.mass.send')
+  if (page === 'fans') return operator.permissions?.some(p => p === 'oa.fans.view' || p === 'oa.fans.manage')
+  if (page === 'analytics') return operator.permissions?.includes('oa.analytics.view')
+  return true
 }
 
 function AccountWorkspace({ target }: { target: Target }) {
@@ -31,21 +54,23 @@ function AccountWorkspace({ target }: { target: Target }) {
   const switchRequest = useRef<AbortController | null>(null)
   useEffect(() => () => switchRequest.current?.abort(), [])
   // 同一账号切换栏目只替换内容，首次进入和恢复焦点时核验会话。
+  const { search } = useLocation()
   const currentTarget = useEffectEvent(() => target)
+  const currentSearch = useEffectEvent(() => search)
   useEffect(() => {
     const ctrl = new AbortController()
     void oaAPI<Operator>(currentTarget(), '/context', { signal: ctrl.signal }).then(value => {
       if (ctrl.signal.aborted) return
-      if (standaloneSite && !shouldStartHandoff(window.location.search)) {
-        void navigate(resumePath(currentTarget(), window.location.search), { replace: true })
+      if (!shouldStartHandoff(currentSearch())) {
+        void navigate(resumePath(currentTarget(), currentSearch()), { replace: true })
       }
       setResult(value)
     }).catch((cause: unknown) => {
       if (ctrl.signal.aborted) return
       if (cause instanceof ApiError && cause.code === 401) {
-        if (standaloneSite && !shouldStartHandoff(window.location.search)) {
+        if (!shouldStartHandoff(currentSearch())) {
           setResult(new ApiError('未能保存登录状态，请确认浏览器允许 Cookie 后重试。', 401))
-        } else window.location.replace(loginPath(currentTarget()))
+        } else window.location.replace(loginPath(currentTarget(), currentSearch()))
         return
       }
       const denied = cause instanceof ApiError && [403, 404].includes(cause.code)
@@ -71,11 +96,11 @@ function AccountWorkspace({ target }: { target: Target }) {
       const scope = await oaAPI<Operator>(next, '/context', { signal: controller.signal })
       if (controller.signal.aborted) return
       if (!scope.accounts.some(account => account.appid === appid)) throw new ApiError('目标公众号已不可访问。', 403)
-      if (next.page === 'access-keys' && !scope.can_manage_keys) next.page = 'overview'
-      await navigate(switchedPath(next, window.location.search))
+      if (!canVisit(scope, next.page)) next.page = 'overview'
+      await navigate(oaPath(next))
     } catch (error) {
       if (controller.signal.aborted) return
-      if (error instanceof ApiError && error.code === 401) window.location.replace(loginPath(target))
+      if (error instanceof ApiError && error.code === 401) window.location.replace(loginPath(target, search))
       else {
         setSwitchError(error instanceof ApiError ? error.message : '暂时无法切换公众号，请稍后重试。')
         setRevision(value => value + 1)
@@ -88,9 +113,13 @@ function AccountWorkspace({ target }: { target: Target }) {
   if (!result) return <Entry target={target}><Spin delay={200} description="正在核验公众号权限" /></Entry>
   if (result instanceof Error) return <Entry target={target}>
     <Alert type="error" showIcon title={result instanceof ApiError ? result.message : '暂时无法读取公众号权限。'}
-      action={<Button onClick={() => result instanceof ApiError && result.code === 401 ? window.location.replace(loginPath(target)) : window.location.reload()}>重试</Button>} />
+      action={<Button onClick={() => result instanceof ApiError && result.code === 401 ? window.location.replace(loginPath(target, search)) : window.location.reload()}>重试</Button>} />
   </Entry>
-  return <Workspace key={result.operator_id} target={target} operator={result} switching={switching} switchError={switchError} onSwitch={switchAccount} />
+  const account = result.accounts.find(row => row.appid === target.appid)
+  if (!account) return <Entry target={target}><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Entry>
+  return <Outlet key={result.operator_id} context={{
+    target, operator: result, account, switching, switchError, onSwitch: switchAccount,
+  } satisfies AccountContext} />
 }
 
 function AccountAvatar({ account }: { account: Operator['accounts'][number] }) {
@@ -139,7 +168,7 @@ function Entry({ target, children }: { target?: Target; children: ReactNode }) {
 }
 
 const pages = {
-  content: { title: '内容管理', icon: <FileTextOutlined />, description: '编辑图文，管理草稿、素材和发布记录。' },
+  'content/drafts': { title: '内容管理', icon: <FileTextOutlined />, description: '编辑图文，管理草稿、素材和发布记录。' },
   fans: { title: '粉丝管理', icon: <TeamOutlined />, description: '查看关注变化，管理粉丝备注、标签和同步记录。' },
   analytics: { title: '数据分析', icon: <BarChartOutlined />, description: '查看账号、图文和群发数据。' },
   menu: { title: '自定义菜单', icon: <MenuOutlined />, description: '编排、预览并发布默认菜单和个性化菜单。' },
@@ -149,26 +178,25 @@ const pages = {
   docs: { title: '接口文档', icon: <BookOutlined />, description: '查看请求签名规则、接口示例和错误说明。' },
 }
 
-export function Workspace({ target, operator, switching, switchError, onSwitch }: {
-  target: Target; operator: Operator; switching: boolean; switchError: string; onSwitch: (appid: string) => void
-}) {
+type Section = keyof typeof pages
+const operationLinks = ['content/drafts', 'fans', 'analytics', 'menu', 'auto-reply'] as const
+const toolLinks = ['access-keys', 'docs'] as const
+
+export function WorkbenchLayout() {
+  const context = useOutletContext<AccountContext>()
+  const { target, operator, account, switching, switchError, onSwitch } = context
   const { wechat } = useBrand()
   const [collapsed, setCollapsed] = useState(false)
-  const account = operator.accounts.find(row => row.appid === target.appid)
-  if (!account) return <Entry target={target}><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Entry>
-
-  if (target.page === 'editor') return <Operations target={target} />
   const name = account.name || account.appid
-  const selected = target.page === 'access-keys' && !operator.can_manage_keys ? 'overview' : target.page
-  const operations: ('content' | 'fans' | 'analytics' | 'menu' | 'auto-reply')[] = ['content']
-  if (operator.permissions?.some(p => p === 'oa.fans.view' || p === 'oa.fans.manage')) operations.push('fans')
-  if (operator.permissions?.includes('oa.analytics.view')) operations.push('analytics')
-  operations.push('menu', 'auto-reply')
-  const tools: ('access-keys' | 'docs')[] = operator.can_manage_keys ? ['access-keys', 'docs'] : ['docs']
-  function navLink(page: keyof typeof pages) {
-    return <Link key={page} to={oaPath({ ...target, page })} aria-current={page === selected ? 'page' : undefined}>
-      {pages[page].icon}{pages[page].title}
-    </Link>
+  const denied = target.page === 'access-keys' && !operator.can_manage_keys
+  const selected = denied ? 'overview' : target.page.startsWith('content/') ? 'content/drafts' : target.page as Section
+  function navLink(page: Section) {
+    if (!canVisit(operator, page)) return null
+    const to = oaPath({ ...target, page })
+    const label = <>{pages[page].icon}{pages[page].title}</>
+    return page === 'content/drafts' || (denied && page === 'overview')
+      ? <Link key={page} to={to} aria-current={page === selected ? 'page' : undefined}>{label}</Link>
+      : <NavLink key={page} to={to} end>{label}</NavLink>
   }
 
   return <div className={collapsed ? 'workspace-layout collapsed' : 'workspace-layout'}>
@@ -203,43 +231,52 @@ export function Workspace({ target, operator, switching, switchError, onSwitch }
       <nav aria-label="公众号导航">
         {navLink('overview')}
         <div className="nav-group-label">公众号运营</div>
-        {operations.map(navLink)}
+        {operationLinks.map(navLink)}
         <div className="nav-group-label">开放接口</div>
-        {tools.map(navLink)}
+        {toolLinks.map(navLink)}
       </nav>
       <BackLink target={target} />
       <FollowWeChat wechat={wechat} />
     </aside>
     <main className="work-main">
       {switchError && <Alert type="error" showIcon title={switchError} />}
-      {target.page !== selected && <Alert type="warning" showIcon title="当前账号没有管理开放接口密钥的权限。" />}
-      {selected === 'overview' && <>
-        <div className="page-heading"><h1>账号概览</h1></div>
-        <section className="panel account-info">
-          <AccountAvatar account={account} />
-          <div>
-            <h2>{name} <Tag>{account.type}</Tag></h2>
-            <div className="subtle">AppID <Typography.Text className="mono" copyable>{account.appid}</Typography.Text></div>
-          </div>
-        </section>
-        <h2 className="settings-heading">公众号运营</h2>
-        <section className="panel">
-          {operations.map(page => <div className="settings-row" key={page}>
-            <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
-            <RouteButton to={oaPath({ ...target, page })}>{`进入${pages[page].title}`}</RouteButton>
-          </div>)}
-        </section>
-        <h2 className="settings-heading">开放接口</h2>
-        <section className="panel">
-          {tools.map(page => <div className="settings-row" key={page}>
-            <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
-            <RouteButton to={oaPath({ ...target, page })}>{page === 'docs' ? '查看文档' : '管理密钥'}</RouteButton>
-          </div>)}
-        </section>
-      </>}
-      {(selected === 'fans' || selected === 'analytics' || operations.some(page => page === selected)) && <Operations target={target} />}
-      {selected === 'docs' && <Docs />}
-      {selected === 'access-keys' && <AccessKeys target={target} accountName={name} />}
+      <Outlet context={context} />
     </main>
   </div>
+}
+
+export function KeysPage() {
+  const { target, account, operator } = useOutletContext<AccountContext>()
+  if (!operator.can_manage_keys) return <>
+    <Alert type="warning" showIcon title="当前账号没有管理开放接口密钥的权限。" />
+    <Overview />
+  </>
+  return <AccessKeys target={target} accountName={account.name || account.appid} />
+}
+
+export function Overview() {
+  const { account, target, operator } = useOutletContext<AccountContext>()
+  function row(page: Exclude<Section, 'overview'>) {
+    if (!canVisit(operator, page)) return null
+    return <div className="settings-row" key={page}>
+      <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
+      <RouteButton to={oaPath({ ...target, page })}>
+        {page === 'docs' ? '查看文档' : page === 'access-keys' ? '管理密钥' : `进入${pages[page].title}`}
+      </RouteButton>
+    </div>
+  }
+  return <>
+    <div className="page-heading"><h1>账号概览</h1></div>
+    <section className="panel account-info">
+      <AccountAvatar account={account} />
+      <div>
+        <h2>{account.name || account.appid} <Tag>{account.type}</Tag></h2>
+        <div className="subtle">AppID <Typography.Text className="mono" copyable>{account.appid}</Typography.Text></div>
+      </div>
+    </section>
+    <h2 className="settings-heading">公众号运营</h2>
+    <section className="panel">{operationLinks.map(row)}</section>
+    <h2 className="settings-heading">开放接口</h2>
+    <section className="panel">{toolLinks.map(row)}</section>
+  </>
 }

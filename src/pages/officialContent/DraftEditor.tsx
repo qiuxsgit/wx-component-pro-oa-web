@@ -20,6 +20,7 @@ import { AiWriting } from './AiWriting'
 import { commentFields, settingsChange } from './chatEditing'
 import { aiTarget, continuationTarget } from './aiEditor'
 import { ConfirmAction } from './ContentActions'
+import { DraftLeaveGuard } from './DraftLeaveGuard'
 import { contentDetail } from './ContentList'
 import { useObjectURL } from './CoverCrop'
 import { CoverPicker } from './CoverPicker'
@@ -53,7 +54,7 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
     available && mediaID ? contentDetail(path, 'drafts', mediaID) : null
   const [draft, retryDraft] = useRequest<Draft | PlatformDraft>(draftPath, { keepData: true })
 
-  const back = <RouteButton to={`${contentPagePath(path)}?view=drafts`}>返回草稿箱</RouteButton>
+  const back = <RouteButton to={contentPagePath(path, platform ? 'drafts' : 'wechat-drafts')}>返回草稿箱</RouteButton>
   const gate = (child: React.ReactNode) => <main className="oa-editor-gate">{child}{back}</main>
   if (!canManage && !draftID) return gate(<Alert type="warning" showIcon title="你没有编辑公众号草稿的权限" />)
   if (account.status === 'error') return gate(<RequestError error={account.error} retry={retryAccount} />)
@@ -67,7 +68,7 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
     return gate(<RouteButton type="primary" to={platformDraftEditorPath(path, initialDraft.platform_draft_id)}>打开平台稿</RouteButton>)
   }
   if (!platform && initialDraft && 'active_job_id' in initialDraft && initialDraft.active_job_id) {
-    return gate(<RouteButton type="primary" to={`${contentPagePath(path)}?view=records&job=${initialDraft.active_job_id}`}>微信草稿已锁定，查看任务</RouteButton>)
+    return gate(<RouteButton type="primary" to={`${contentPagePath(path, 'records')}?job=${initialDraft.active_job_id}`}>微信草稿已锁定，查看任务</RouteButton>)
   }
   const capabilities = caps.status === 'success' ? caps.data : undefined
   return <DraftWorkspace key={`${path}/${draftID ?? mediaID ?? 'new'}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
@@ -200,12 +201,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     return () => cancelAnimationFrame(frame)
   }, [completedCover, saving, pushing, readOnly, refreshRequired])
 
-  useEffect(() => {
-    if (!dirty) return
-    function check(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', check)
-    return () => window.removeEventListener('beforeunload', check)
-  }, [dirty])
+  const closing = useRef(false)
 
   function update(change: Partial<Article>) {
     if (ai.chatting) ai.stop()
@@ -236,8 +232,9 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     setPending(undefined)
     if (next === 'close') {
       ai.stop()
+      closing.current = true
       window.close()
-      void navigate(`${contentPagePath(path)}?view=${platform ? 'drafts' : 'wechat-drafts'}`, { replace: true })
+      void navigate(contentPagePath(path, platform ? 'drafts' : 'wechat-drafts'), { replace: true })
       return
     }
     if (next === 'reload') {
@@ -360,7 +357,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     const nextPlans = result ? [...plans.filter(plan => plan.id !== result.id), result] : plans
     if (!platformDraft) {
       if (nextPlans.length) onFirstSave(saved.id, articleID, nextPlans)
-      await navigate(platformDraftEditorPath(path, saved.id), { replace: true, state: { activeIndex: index } })
+      await navigate(platformDraftEditorPath(path, saved.id), { replace: true, state: { activeIndex: index, fromSave: true } })
       return
     }
     setImages(previous => {
@@ -692,11 +689,11 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
         </section>
         {platform && <div className="oa-draft-sync">
           <h2><WechatOutlined aria-hidden />微信草稿箱 <span>{pushed && !dirty ? '已推送' : '未推送'}</span></h2>
-          {platformDraft?.wechat_media_id && <Link to={`${contentPagePath(path)}?view=wechat-drafts`} target="_blank" rel="noopener">查看微信草稿</Link>}
+          {platformDraft?.wechat_media_id && <Link to={contentPagePath(path, 'wechat-drafts')} target="_blank" rel="noopener">查看微信草稿</Link>}
           {platformDraft?.last_pushed_at && <span>最近推送 <span>{dateText(platformDraft.last_pushed_at)}</span></span>}
           {wechatState && <span>微信端 <WechatDraftStatus state={wechatState} history={!pushed} /></span>}
           {!canPush && canManage && !locked && <p className="subtle">微信草稿权限就绪后即可推送。</p>}
-          {platformDraft?.publish_job_id && <Link to={`${contentPagePath(path)}?view=records&job=${encodeURIComponent(platformDraft.publish_job_id)}`}>查看发布记录</Link>}
+          {platformDraft?.publish_job_id && <Link to={`${contentPagePath(path, 'records')}?job=${encodeURIComponent(platformDraft.publish_job_id)}`}>查看发布记录</Link>}
           <ExternalLink url={entry.article.article_url}>打开微信文章</ExternalLink>
           {canManage && platformDraft && <Button size="small" onClick={() => setCopy(true)}>复制为新草稿</Button>}
           {canPush && canManage && needsPushReview && <Button size="small" onClick={() => { setResolvedMediaID(''); setResolve(true) }}>核对推送</Button>}
@@ -811,6 +808,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
       hint={coverPlan?.prompt || entry.article.title || entry.article.image_hint}
       onAdopt={adoptGeneratedImage} onGenerate={generateCover}
       onClose={() => setImagePurpose(undefined)} />}
+    {dirty && <DraftLeaveGuard closing={closing} />}
     {pending !== undefined && <Modal open centered title="还有内容未保存" onCancel={() => setPending(undefined)} footer={[
       <Button key="continue" onClick={() => setPending(undefined)}>继续编辑</Button>,
       ...(canStage ? [<Button key="stage" onClick={() => proceed(pending, true)}>暂存本篇并切换</Button>] : []),

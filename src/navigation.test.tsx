@@ -2,31 +2,59 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, expect, it, vi } from 'vitest'
-import { Workbench } from './Workbench'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { routes } from './router'
+import './Workbench'
+import './pages/officialContent/ContentPage'
 import { ApiError, api, oaAPI } from './lib/api'
-import type { Target } from './routes'
+import { loginPath } from './routes'
 
 vi.mock('./lib/api', async original => ({ ...await original<typeof import('./lib/api')>(), oaAPI: vi.fn(), api: vi.fn() }))
-vi.mock('./pages/Operations', () => ({ Operations: ({ target }: { target: Target }) => <h1>{target.page}</h1> }))
+vi.mock('./pages/officialContent/PlatformDrafts', () => ({ PlatformDrafts: () => <h1>平台草稿</h1> }))
+vi.mock('./pages/officialContent/DraftEditor', () => ({ OfficialDraftEditor: () => <h1>图文编辑器</h1> }))
+vi.mock('./pages/officialMenu/MenuPage', () => ({ MenuPage: () => <h1>菜单</h1> }))
+vi.mock('./pages/officialContent/MassSettings', () => ({ MassSettings: () => <h1>群发设置</h1> }))
+vi.mock('./pages/officialContent/Publications', () => ({
+  Publications: ({ openJob }: { openJob?: string }) => <h1>任务 {openJob}</h1>,
+}))
+vi.mock('./pages/Fans', () => ({ Fans: () => <h1>粉丝名单</h1> }))
 vi.mock('./pages/Docs', () => ({ Docs: () => <h1>接口文档</h1> }))
+
+async function open(path: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  if (!router.state.initialized) await new Promise<void>(resolve => {
+    const unsubscribe = router.subscribe(state => {
+      if (state.initialized) { unsubscribe(); resolve() }
+    })
+  })
+  return router
+}
 
 const base = '/tenants/10/authorizers/wx_a'
 const operator = { operator_id: '7', nickname: '小周', phone_masked: '138****1234', workspace_name: '测试空间', can_manage_keys: true, accounts: [{ appid: 'wx_a', name: '账号甲', head_img: 'https://example.com/avatar.png', type: '公众号' }] }
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.resetAllMocks()
-})
-
-it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间重新核验', async () => {
+beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })))
-  vi.mocked(api).mockResolvedValue({ available: '12800', frozen: '0', charged: '200' })
+  vi.mocked(api).mockImplementation(async url => {
+    if (url === base) return { account_type: 1, appid: 'wx_a' }
+    if (url === '/tenants/10') return { tenant_id: '10', permissions: [] }
+    if (url.endsWith('/capabilities')) return { material: { available: false } }
+    return { available: '12800', frozen: '0', charged: '200' }
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetAllMocks()
+  sessionStorage.clear()
+})
+
+it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间重新核验', async () => {
   const context = vi.mocked(oaAPI).mockResolvedValue(operator)
-  const router = createMemoryRouter([{ path: '*', element: <Workbench /> }], { initialEntries: [base] })
+  const router = await open(base)
   const host = document.createElement('div')
   const root = createRoot(host)
   try {
@@ -43,14 +71,31 @@ it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间�
     expect(header.querySelector('[aria-label="通知中心"]')?.getAttribute('href')).toContain('page=notifications')
     await act(async () => header.querySelector('.account-switch img')!.dispatchEvent(new Event('error')))
     expect(header.querySelector('.account-switch img')).toBeNull()
-    await act(async () => host.querySelector<HTMLAnchorElement>('main a[href$="/content"]')!.click())
-    expect(router.state.location.pathname).toBe(base + '/content')
-    await act(async () => host.querySelector<HTMLAnchorElement>('nav a[href$="/menu"]')!.click())
+    await act(async () => {
+      host.querySelector<HTMLAnchorElement>('main a[href$="/content/drafts"]')!.click()
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe(base + '/content/drafts'))
+    })
+    expect(host.querySelector('h1')?.textContent).toBe('平台草稿')
+    await act(async () => router.navigate(base + '/content/materials'))
+    expect(host.querySelector('#sidebar [aria-current]')?.textContent).toBe('内容管理')
+    expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('素材库')
+    await act(async () => router.navigate(-1))
+    expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('平台草稿')
+    await act(async () => router.navigate(1))
+    expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('素材库')
+    expect(vi.mocked(api).mock.calls.filter(([url]) => url.endsWith('/capabilities'))).toHaveLength(1)
+    await act(async () => {
+      host.querySelector<HTMLAnchorElement>('nav a[href$="/menu"]')!.click()
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe(base + '/menu'))
+    })
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="收起侧栏"]')!.click())
     await act(async () => router.navigate(base + '/docs'))
     expect(host.querySelector('h1')?.textContent).toBe('接口文档')
     expect(host.querySelector('#sidebar')).toBe(sidebar)
     expect(sidebar?.hasAttribute('hidden')).toBe(true)
+    await act(async () => router.navigate(base + '/editor'))
+    expect(host.querySelector('#sidebar')).toBeNull()
+    expect(host.querySelector('h1')?.textContent).toBe('图文编辑器')
     expect(context).toHaveBeenCalledTimes(1)
     context.mockResolvedValue({ ...operator, accounts: [{ appid: 'wx_b', name: '账号乙', type: '服务号' }] })
     await act(async () => router.navigate('/tenants/10/authorizers/wx_b'))
@@ -72,7 +117,6 @@ it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间�
 })
 
 it('平台图标加载成功后同步到标签和侧栏', async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const image = document.createElement('img')
   vi.stubGlobal('Image', class { constructor() { return image } })
   const icon = 'https://example.com/icon.png'
@@ -81,7 +125,7 @@ it('平台图标加载成功后同步到标签和侧栏', async () => {
   const favicon = document.createElement('link')
   favicon.rel = 'icon'
   document.head.append(favicon)
-  const router = createMemoryRouter([{ path: '*', element: <Workbench /> }], { initialEntries: ['/'] })
+  const router = await open('/')
   const host = document.createElement('div')
   const root = createRoot(host)
   try {
@@ -96,5 +140,104 @@ it('平台图标加载成功后同步到标签和侧栏', async () => {
     act(() => root.unmount())
     router.dispose()
     favicon.remove()
+  }
+})
+
+it.each([base + '/content', base + '/content?view=records', '/oa' + base, base + '/content/missing', '/tenants/0/authorizers/wx'])('无效路径 %s 原地显示 404', async path => {
+  const router = await open(path)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(host.textContent).toContain('404')
+    expect(router.state.location.pathname + router.state.location.search).toBe(path)
+    expect(oaAPI).not.toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    router.dispose()
+  }
+})
+
+it('交接后仍无会话时停止自动登录，显示手动重试', async () => {
+  vi.mocked(oaAPI).mockRejectedValueOnce(new ApiError('登录过期', 401))
+  const router = await open(base + '/content/records?oa_handoff=1&job=25')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(host.textContent).toContain('未能保存登录状态')
+    expect(host.textContent).toContain('重试')
+    expect(oaAPI).toHaveBeenCalledTimes(1)
+  } finally {
+    act(() => root.unmount())
+    router.dispose()
+  }
+})
+
+it('恢复焦点撤销粉丝权限时，当前内容与侧栏同步收起', async () => {
+  const permissions = ['oa.fans.view']
+  vi.mocked(oaAPI).mockResolvedValueOnce({ ...operator, permissions }).mockResolvedValue({ ...operator, permissions: [] })
+  vi.mocked(api).mockImplementation(async url => url === base
+    ? { account_type: 1, appid: 'wx_a' } : url.endsWith('balance') ? { available: '0', frozen: '0', charged: '0' } : { tenant_id: '10', permissions })
+  const router = await open(base + '/fans')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(host.textContent).toContain('粉丝名单')
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(host.querySelector('#sidebar')?.textContent).not.toContain('粉丝管理')
+    expect(host.textContent).not.toContain('粉丝名单')
+    expect(host.textContent).toContain('当前成员无权访问此栏目')
+  } finally {
+    act(() => root.unmount())
+    router.dispose()
+  }
+})
+
+it.each([
+  ['无群发设置权限时进入目标账号概览', false, '/tenants/10/authorizers/wx_b', '账号概览'],
+  ['目标账号不可用时留在原页', true, base + '/content/settings', '群发设置'],
+] as const)('切换账号，%s', async (_, denied, expectedPath, title) => {
+  const accounts = [...operator.accounts, { appid: 'wx_b', name: '账号乙', type: '服务号' }]
+  const current = { ...operator, accounts, permissions: ['oa.content.manage'] }
+  const context = vi.mocked(oaAPI).mockResolvedValueOnce(current)
+  if (denied) context.mockRejectedValueOnce(new ApiError('目标账号不可用', 403)).mockResolvedValue(current)
+  else context.mockResolvedValue({ ...operator, accounts, permissions: [] })
+  const router = await open(base + '/content/settings')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(host.querySelector('h1')?.textContent).toBe('群发设置')
+    await act(async () => host.querySelector<HTMLButtonElement>('.account-trigger')!.click())
+    const second = document.querySelectorAll<HTMLElement>('.account-option')[1]
+    await act(async () => second.click())
+    expect(router.state.location.pathname).toBe(expectedPath)
+    expect(host.querySelector('h1')?.textContent).toBe(title)
+    if (denied) expect(host.textContent).toContain('目标账号不可用')
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    router.dispose()
+  }
+})
+
+it('直接打开发布任务，登录交接完成后仍在原子页且移除交接标记', async () => {
+  vi.mocked(oaAPI).mockResolvedValue(operator)
+  loginPath({ tid: '10', appid: 'wx_a', page: 'content/records' }, '?job=123')
+  const router = await open(base + '/content/records?oa_handoff=1')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(router.state.location.pathname).toBe(base + '/content/records')
+    expect(router.state.location.search).toBe('?job=123')
+    expect(host.querySelector('h1')?.textContent).toBe('任务 123')
+    expect(oaAPI).toHaveBeenCalledTimes(1)
+  } finally {
+    act(() => root.unmount())
+    router.dispose()
   }
 })

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
 import { MassSettings, PhonePreview } from './MassSettings'
-import { OfficialContentPage } from './ContentPage'
+import { ContentLayout, CapabilityLayout, WeChatDraftsPage } from './ContentPage'
 
 vi.mock('../../lib/api', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/api')>(), api: vi.fn() }))
 
@@ -73,14 +73,26 @@ it('手动微信号手机预览只调用预览接口', async () => {
   expect(document.body.textContent).toContain('微信已受理预览请求')
 })
 
+function drafts(permissions: string[], state?: unknown) {
+  const props = { path, workspace: { tenant_id: '1', name: '租户', role: 'user', status: 1, permissions }, account, onReauthorize: vi.fn() }
+  return <MemoryRouter initialEntries={[{ pathname: path + '/wechat-drafts', state }]}>
+    <Routes>
+      <Route element={<Outlet context={props} />}>
+        <Route path={path} element={<ContentLayout />}>
+          <Route element={<CapabilityLayout />}>
+            <Route path="wechat-drafts" element={<WeChatDraftsPage />} />
+          </Route>
+        </Route>
+      </Route>
+    </Routes>
+  </MemoryRouter>
+}
+
 it('未认证时不显示手机预览，说明限制', async () => {
   vi.mocked(api).mockImplementation(async url => url.endsWith('/capabilities') ? {
     draft: { available: true }, publish: { available: true }, verified: false, mass: { available: false },
   } : { items: [{ media_id: 'a', articles: [{ title: '标题', digest: '摘要' }] }], total: 1 })
-  await act(async () => root.render(<MemoryRouter initialEntries={['/?view=wechat-drafts']}>
-    <OfficialContentPage workspace={{ tenant_id: '1', name: '租户', role: 'user', status: 1, permissions: ['oa.content.manage'] }}
-      account={account} onReauthorize={vi.fn()} />
-  </MemoryRouter>))
+  await act(async () => root.render(drafts(['oa.content.manage'])))
   expect(host.textContent).toContain('需要微信认证')
   expect(Array.from(host.querySelectorAll('button')).map(node => node.textContent)).not.toContain('手机预览')
 })
@@ -89,12 +101,9 @@ it.each([true, false])('粉丝名单只交接到原公众号，匹配账号 %s',
   vi.mocked(api).mockImplementation(async url => url.endsWith('/capabilities') ? {
     draft: { available: true }, publish: { available: true }, service_account: true, verified: true, mass: { available: true },
   } : { items: [{ media_id: 'a', articles: [{ title: '标题', digest: '摘要' }] }], total: 1 })
-  await act(async () => root.render(<MemoryRouter initialEntries={[{
-    pathname: '/', search: '?view=wechat-drafts', state: { fanPath: sameAccount ? path : '/other', fanOpenIDs: ['x', 'y'] },
-  }]}>
-    <OfficialContentPage workspace={{ tenant_id: '1', name: '租户', role: 'user', status: 1, permissions: ['oa.mass.send', 'oa.fans.view'] }}
-      account={account} onReauthorize={vi.fn()} />
-  </MemoryRouter>))
+  await act(async () => root.render(drafts(['oa.mass.send', 'oa.fans.view'], {
+    fanPath: sameAccount ? path : '/other', fanOpenIDs: ['x', 'y'],
+  })))
   if (sameAccount) expect(host.textContent).toContain('已选 2 位粉丝')
   else {
     expect(host.textContent).toContain('无法使用这份名单')

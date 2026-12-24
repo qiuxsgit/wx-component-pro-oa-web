@@ -2,12 +2,12 @@ server {
     listen 80;
     root /usr/share/nginx/html;
 
-    location /oa/assets/ {
+    location /assets/ {
         try_files $uri =404;
     }
 
     location /oa/ {
-        try_files $uri /oa/index.html;
+        return 404;
     }
 
     include /etc/nginx/oa-standalone.inc;

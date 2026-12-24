@@ -1,5 +1,4 @@
 import DOMPurify from 'dompurify'
-import { standaloneSite } from '../routes'
 import { api, directImageFile, operationURL, type ApiPath, directUpload, type UploadForm } from './api'
 import { authorizerPath } from './model'
 
@@ -116,8 +115,8 @@ export interface PublishJob extends ContentItem {
 }
 
 export const contentPath = (tenant: string, appid: string): ApiPath => `${authorizerPath(tenant, appid)}/content`
-export const contentPagePath = (path: ApiPath) => (standaloneSite ? '' : '/oa') + path
-const editorPath = (path: ApiPath) => contentPagePath(path).replace(/\/content$/, '/editor')
+export const contentPagePath = (path: ApiPath, view: View) => `${path}/${view}`
+const editorPath = (path: ApiPath) => path.replace(/\/content$/, '/editor')
 export const draftEditorPath = (path: ApiPath, mediaID?: string) =>
   `${editorPath(path)}${mediaID ? `?${new URLSearchParams({ media_id: mediaID })}` : ''}`
 export const platformDraftEditorPath = (path: ApiPath, id?: string) =>

@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 import { AutoReply } from './AutoReply'
-import { OfficialContentPage } from './officialContent/ContentPage'
+import { CapabilityLayout, ContentLayout, MaterialsPage } from './officialContent/ContentPage'
+import { OfficialDraftEditor } from './officialContent/DraftEditor'
 import { MenuPage } from './officialMenu/MenuPage'
 
 const account = { account_type: 1, appid: 'wx_test', nick_name: '测试号', head_img: '', auth_status: 1 }
@@ -25,8 +26,16 @@ vi.mock('../lib/useRequest', () => ({
 function render(page: 'content' | 'menu' | 'auto-reply', ...permissions: string[]) {
   calls.length = 0
   const props = { workspace: { ...workspace, permissions }, account, onReauthorize: vi.fn() }
-  return renderToStaticMarkup(<MemoryRouter initialEntries={['/?view=materials']}>
-    {page === 'content' ? <OfficialContentPage {...props} /> : page === 'menu' ? <MenuPage {...props} /> : <AutoReply {...props} />}
+  return renderToStaticMarkup(<MemoryRouter initialEntries={['/materials']}>
+    {page === 'content' ? <Routes>
+      <Route element={<Outlet context={{ ...props, path: '/tenants/7/authorizers/wx_test/content' }} />}>
+        <Route element={<ContentLayout />}>
+          <Route element={<CapabilityLayout />}>
+            <Route path="materials" element={<MaterialsPage />} />
+          </Route>
+        </Route>
+      </Route>
+    </Routes> : page === 'menu' ? <MenuPage {...props} /> : <AutoReply {...props} />}
   </MemoryRouter>)
 }
 
@@ -55,6 +64,13 @@ it('只有转发管理员读取接收地址状态，回复管理权限单独控�
   expect(calls).not.toContain('/tenants/7/authorizers/wx_test/endpoint')
   const dispatch = render('auto-reply', 'dispatch.manage')
   expect(dispatch).not.toContain('新建规则')
-  expect(dispatch).toContain('/tenants/7/authorizers/wx_test/dispatch')
+  expect(dispatch).toContain('/api/oa/v1/handoff/console?tid=7&amp;appid=wx_test&amp;page=dispatch')
   expect(calls).toContain('/tenants/7/authorizers/wx_test/endpoint')
+})
+
+it.each([['?media_id=wx_17', 'wechat-drafts'], ['', 'drafts']])('编辑器不可用时按稿件来源返回草稿箱 %s', (search, tab) => {
+  const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/editor' + search]}>
+    <OfficialDraftEditor workspace={{ ...workspace, permissions: [] }} appid={account.appid} />
+  </MemoryRouter>)
+  expect(html).toContain(`href="/tenants/7/authorizers/wx_test/content/${tab}"`)
 })

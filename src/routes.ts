@@ -1,9 +1,14 @@
-export type Target = { tid: string; appid: string; page: 'overview' | 'access-keys' | 'docs' | 'content' | 'editor' | 'menu' | 'auto-reply' | 'fans' | 'analytics' }
+import { matchRoutes } from 'react-router-dom'
+import type { View } from './lib/officialContent'
+import { routes } from './router'
 
-export const standaloneSite = typeof window !== 'undefined' && !/^\/oa(?:\/|$)/.test(window.location.pathname)
+export type Target = {
+  tid: string
+  appid: string
+  page: 'overview' | 'access-keys' | 'docs' | `content/${View}` | 'editor' | 'menu' | 'auto-reply' | 'fans' | 'analytics'
+}
 
-export function consolePath(target?: Target, standalone = standaloneSite): string {
-  if (!standalone) return target ? `/tenants/${target.tid}/authorizers/${target.appid}` : '/'
+export function consolePath(target?: Target): string {
   const path = '/api/oa/v1/handoff/console'
   return target ? `${path}?${new URLSearchParams({ tid: target.tid, appid: target.appid })}` : path
 }
@@ -12,73 +17,64 @@ export function shouldStartHandoff(search: string): boolean {
   return new URLSearchParams(search).get('oa_handoff') !== '1'
 }
 
-export function parseRoute(path: string, standalone = standaloneSite): Target | null {
-  const match = /^\/oa\/tenants\/([1-9][0-9]{0,18})\/authorizers\/([A-Za-z0-9_-]{1,32})(?:\/(access-keys|docs|content|editor|menu|auto-reply|fans|analytics))?\/?$/.exec(standalone ? `/oa${path}` : path)
-  if (!match) return null
-  const [, tid, appid, page] = match
-  if (tid.length === 19 && tid > '9223372036854775807') return null
-  return { tid, appid, page: (page || 'overview') as Target['page'] }
+function positiveID(value: string) {
+  return /^[1-9]\d{0,18}$/.test(value) && (value.length < 19 || value <= '9223372036854775807')
 }
 
-export function oaPath({ tid, appid, page }: Target, standalone = standaloneSite): string {
-  const base = `${standalone ? '' : '/oa'}/tenants/${tid}/authorizers/${appid}`
+export function routeTarget({ tid, appid }: { tid?: string; appid?: string }, page: unknown): Target | null {
+  if (!tid || !positiveID(tid) || !appid || !/^[A-Za-z0-9_-]{1,32}$/.test(appid) || typeof page !== 'string') return null
+  return { tid, appid, page: page as Target['page'] }
+}
+
+export function parseRoute(path: string): Target | null {
+  const match = matchRoutes(routes, path)?.at(-1)
+  return match ? routeTarget(match.params, match.route.handle) : null
+}
+
+export function oaPath({ tid, appid, page }: Target): string {
+  const base = `/tenants/${tid}/authorizers/${appid}`
   return page === 'overview' ? base : `${base}/${page}`
 }
 
-export function consoleUserPath(target: Target, page: 'profile' | 'notifications' | 'logout', standalone = standaloneSite) {
-  if (standalone) return consolePath(target, true) + '&page=' + page
-  const path = { profile: 'settings/profile', notifications: 'notifications', logout: 'workbench?logout=1' }[page]
-  return `/tenants/${target.tid}/${path}`
+export function consoleUserPath(target: Target, page: 'profile' | 'notifications' | 'logout') {
+  return consolePath(target) + '&page=' + page
 }
 
-export function dispatchPath(tid: string, appid: string, standalone = standaloneSite) {
-  const base = consolePath({ tid, appid, page: 'overview' }, standalone)
-  return standalone ? `${base}&page=dispatch` : `${base}/dispatch`
+export function dispatchPath(tid: string, appid: string) {
+  return consolePath({ tid, appid, page: 'overview' }) + '&page=dispatch'
 }
 
 function businessQuery(page: Target['page'], search: string) {
   const params = new URLSearchParams(search)
   const result = new URLSearchParams()
   const unique = (key: string) => params.getAll(key).length === 1 ? params.get(key) : null
-  const id = (key: string) => {
-    const value = unique(key)
-    if (value && /^[1-9]\d{0,18}$/.test(value) && (value.length < 19 || value <= '9223372036854775807')) result.set(key, value)
-  }
-  if (page === 'content') {
-    const view = unique('view')
-    if (view && ['drafts', 'wechat-drafts', 'records', 'materials', 'settings'].includes(view)) result.set('view', view)
-    if (view === 'records') id('job')
+  if (page === 'content/records') {
+    const job = unique('job')
+    if (job && positiveID(job)) result.set('job', job)
   } else if (page === 'editor') {
-    id('draft_id')
+    const draft = unique('draft_id')
     const media = unique('media_id')
-    if (!result.size && media && /^[A-Za-z0-9_-]{1,256}$/.test(media)) result.set('media_id', media)
+    if (draft && positiveID(draft)) result.set('draft_id', draft)
+    else if (media && /^[A-Za-z0-9_-]{1,256}$/.test(media)) result.set('media_id', media)
   }
   return result
 }
 
-export function loginPath(target: Target, search = window.location.search, standalone = standaloneSite): string {
+export function loginPath(target: Target, search = window.location.search): string {
   const params = new URLSearchParams({ tid: target.tid, appid: target.appid, page: target.page })
   const query = businessQuery(target.page, search)
-  if (!standalone) {
-    query.forEach((value, key) => params.set(key, value))
-    return `/oa-entry?${params}`
-  }
-  sessionStorage.setItem('oa:resume:' + oaPath(target, true), query.toString())
+  // 交接失败时回调地址可能只剩标记，手动重试仍需恢复原稿或任务。
+  if (query.size || shouldStartHandoff(search)) sessionStorage.setItem('oa:resume:' + oaPath(target), query.toString())
   return `/api/oa/v1/handoff/start?${params}`
 }
 
 export function resumePath(target: Target, search: string) {
-  const path = oaPath(target, true)
+  const path = oaPath(target)
   const key = 'oa:resume:' + path
   const saved = sessionStorage.getItem(key)
   sessionStorage.removeItem(key)
   const params = new URLSearchParams(search)
   params.delete('oa_handoff')
-  const query = !params.size && saved ? businessQuery(target.page, saved) : params
+  const query = businessQuery(target.page, params.size ? params.toString() : saved ?? '')
   return query.size ? `${path}?${query}` : path
-}
-
-export function switchedPath(target: Target, search: string, standalone = standaloneSite) {
-  const view = businessQuery(target.page, search).get('view')
-  return oaPath(target, standalone) + (view ? `?view=${view}` : '')
 }

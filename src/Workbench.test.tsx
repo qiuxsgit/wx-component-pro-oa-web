@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
-import { Workspace } from './Workbench'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
+import { WorkbenchLayout, KeysPage, Overview } from './Workbench'
+import { Docs } from './pages/Docs'
+import { oaPath } from './routes'
 import type { Target } from './routes'
 
 function render(page: Target['page'], canManageKeys = true) {
@@ -10,8 +12,19 @@ function render(page: Target['page'], canManageKeys = true) {
     operator_id: '1', nickname: '', phone_masked: '138****1234', workspace_name: '测试空间', can_manage_keys: canManageKeys,
     accounts: [{ appid: 'wx_a', name: '测试账号', head_img: '', type: '服务号' as const }],
   }
-  return renderToStaticMarkup(<MemoryRouter><Workspace target={target} operator={operator} switching={false}
-    switchError="" onSwitch={() => {}} /></MemoryRouter>)
+  const context = { target, operator, account: operator.accounts[0], switching: false, switchError: '', onSwitch: () => {} }
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[oaPath(target)]}>
+    <Routes>
+      <Route path="tenants/:tid/authorizers/:appid" element={<Outlet context={context} />}>
+        <Route element={<WorkbenchLayout />}>
+          <Route index element={<Overview />} />
+          <Route path="access-keys" element={<KeysPage />} />
+          <Route path="docs" element={<Docs />} />
+          <Route path="*" element={null} />
+        </Route>
+      </Route>
+    </Routes>
+  </MemoryRouter>)
 }
 
 it('顶栏显示侧栏和账号开关，概览链接保留账号和完整空间 ID', () => {
@@ -19,7 +32,7 @@ it('顶栏显示侧栏和账号开关，概览链接保留账号和完整空间 
   expect(html).toContain('aria-label="收起侧栏"')
   expect(html).toContain('aria-label="切换公众号')
   expect(html).toContain('服务号')
-  expect(html.split('href="/oa/tenants/9223372036854775807/authorizers/wx_a/access-keys"')).toHaveLength(3)
+  expect(html.split('href="/tenants/9223372036854775807/authorizers/wx_a/access-keys"')).toHaveLength(3)
   expect(html).toContain('href="/tenants/9223372036854775807/authorizers/wx_a"')
 })
 
@@ -39,8 +52,8 @@ it.each([['docs', '接口文档'], ['access-keys', '访问密钥']] as const)('%
   expect(html).toContain('序号')
 })
 
-it.each(['content', 'menu', 'auto-reply'] as const)('无密钥权限也能进入已分配账号的 %s 栏目', page => {
-  const path = `/oa/tenants/9223372036854775807/authorizers/wx_a/${page}`
+it.each(['content/drafts', 'menu', 'auto-reply'] as const)('无密钥权限也能进入已分配账号的 %s 栏目', page => {
+  const path = `/tenants/9223372036854775807/authorizers/wx_a/${page}`
   expect(render('overview', false).split(`href="${path}"`)).toHaveLength(3)
   expect(render(page, false).match(/<a [^>]*aria-current="page"[^>]*>/)?.[0]).toContain(path)
 })

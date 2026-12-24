@@ -137,7 +137,7 @@ it('项目原图按授权子树和版本读取，保留原始字节，按段落�
   const instance = editor()
   instance.registerPlugin(history())
   const original = instance.state.doc
-  vi.stubGlobal('location', { pathname: '/oa/tenants/1/authorizers/a/editor' })
+  vi.stubGlobal('location', { pathname: '/tenants/1/authorizers/a/editor' })
   const pick = { project_id: '1', node_id: '2', version: 3, after_paragraph: 2 }
   const refs = [{ project_id: '1', node_id: '9' }]
   const node = { id: '2', parent_id: '9', kind: 'image', version: 3, name: '截图.png' }
