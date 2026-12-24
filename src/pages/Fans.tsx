@@ -105,7 +105,7 @@ function FanList({ path, tags, value, onChange, refresh, initial, canManage, mas
       {!mini && <Select aria-label="关注状态" value={filter.status} options={states} onChange={status => change({ status })} />}
       {tagFilter('local','本地标签')}{tagFilter('wx','微信标签')}
       {!mini && <><Select aria-label="关注来源" placeholder="关注来源" allowClear value={filter.scene}
-        options={page?.scenes.map(value => ({ value, label: sceneName(value) }))} onChange={scene => change({ scene })} />
+        options={(page?.scenes ?? []).map(value => ({ value, label: sceneName(value) }))} onChange={scene => change({ scene })} />
         <DatePicker.RangePicker style={{ width: 236 }} value={filter.range ?? null} placeholder={['关注开始', '关注结束']}
           disabledDate={d => d.isAfter(dayjs(),'day')} onChange={v => change({ range: v?.[0] && v[1] ? [v[0], v[1]] : undefined })} /></>}
       <Button onClick={reset}>重置</Button>
