@@ -1,6 +1,6 @@
 import { closeHistory } from '@tiptap/pm/history'
 import type { Editor } from '@tiptap/react'
-import { ApiError, projectPhoto, type ApiPath } from '../../lib/api'
+import { ApiError, directImageFile, type ApiPath } from '../../lib/api'
 import { draftAssetURL, uploadContentFile, uploadDraftAsset, wechatImage } from '../../lib/officialContent'
 import { listNodes, readNode } from '../../lib/projects'
 import type { ProjectImage, ProjectRef } from '../../lib/officialAi'
@@ -71,8 +71,8 @@ export async function insertProjectImages(editor: Editor, path: ApiPath, platfor
     }
     signal?.throwIfAborted()
     const node = await readNode(tid, project_id, node_id)
-    if (node.id !== node_id || node.kind !== 'image' || node.version !== version || !node.image_url) throw invalid
-    const file = await projectPhoto(node.image_url, node.name, signal)
+    if (node.id !== node_id || node.kind !== 'image' || node.version !== version || !node.fetch_url) throw invalid
+    const file = await directImageFile(node.fetch_url, node.name, signal)
     images.push({ file, caption: node.name, role: 'body' })
   }
   signal?.throwIfAborted()

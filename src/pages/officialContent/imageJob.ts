@@ -15,6 +15,7 @@ export interface ImageJob {
   purpose: ImagePurpose
   state: 'queued' | 'running' | 'settling' | 'succeeded' | 'failed'
   asset_id?: string
+  fetch_url?: string
   frozen_points?: string
   charged_points?: string
   billing_pending?: boolean

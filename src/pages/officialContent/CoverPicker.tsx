@@ -1,16 +1,16 @@
 import { CloudUploadOutlined, ScissorOutlined } from '@ant-design/icons'
 import { Alert, Button, Modal } from 'antd'
 import { useRef, useState } from 'react'
-import { imageApi, type ApiPath } from '../../lib/api'
+import type { ApiPath } from '../../lib/api'
 import { imageCost, pendingImageJob } from './imageJob'
 import type { ImagePlan } from './imagePlan'
-import { materialURL, contentQuery, draftAssetPath, type ContentItem } from '../../lib/officialContent'
+import { materialURL, contentQuery, draftAssetFile, type ContentItem } from '../../lib/officialContent'
 import { ContentList, useContentList } from './ContentList'
 import { CoverCrop } from './CoverCrop'
 
-export function CoverPicker({ path, cover, original, onCrop, onSelect, focused, disabled = false, canSelect = true,
+export function CoverPicker({ path, cover, original, fetchURL, onCrop, onSelect, focused, disabled = false, canSelect = true,
   onGenerate, plan, onDismiss }: {
-  path: ApiPath; cover?: string; original?: string | File; onCrop: (file: File, original: File) => void
+  path: ApiPath; cover?: string; original?: string | File; fetchURL?: string; onCrop: (file: File, original: File) => void
   onSelect: (item: ContentItem) => void; focused: React.RefObject<HTMLDivElement | null>
   disabled?: boolean; canSelect?: boolean; onGenerate?: () => void; plan?: ImagePlan; onDismiss: () => void
 }) {
@@ -40,8 +40,7 @@ export function CoverPicker({ path, cover, original, onCrop, onSelect, focused, 
     setLoading(true)
     setError('')
     try {
-      const blob = await imageApi(draftAssetPath(path, original))
-      setFile(new File([blob], 'cover-original', { type: blob.type }))
+      setFile(await draftAssetFile(path, original, fetchURL))
     } catch { setError('无法读取封面原图，请重试。') }
     finally { setLoading(false) }
   }

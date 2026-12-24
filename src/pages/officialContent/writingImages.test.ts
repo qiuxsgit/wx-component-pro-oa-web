@@ -153,7 +153,7 @@ it('项目原图按授权子树和版本读取，保留原始字节，按段落�
       expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe('iVBORw0KGgo=')
     }
     if (url === direct || url.includes('/draft-assets')) return upload(url, init)
-    return Response.json({ code: 200, data: url.endsWith('/nodes') ? { items: [node] } : { ...node, image_url: direct + 'project.png' } })
+    return Response.json({ code: 200, data: url.endsWith('/nodes') ? { items: [node] } : { ...node, image_url: 'https://preview.test/redirect', fetch_url: direct + 'project.png' } })
   })
   vi.stubGlobal('fetch', fetch)
   await expect(insertProjectImages(instance, '/tenants/1/authorizers/a/content', true, '1', [], [pick])).rejects.toThrow()

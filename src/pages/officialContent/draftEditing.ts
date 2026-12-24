@@ -6,6 +6,7 @@ export interface DraftEntry {
   article: Article
   cover?: File
   coverOriginal?: File
+  coverFetchURL?: string
   uploadedId?: string
 }
 

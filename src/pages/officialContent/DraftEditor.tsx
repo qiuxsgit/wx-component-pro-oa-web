@@ -190,7 +190,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
 
   const finishCover = useEffectEvent((asset: string) => {
     if (!coverPlan?.job) return
-    setCoverAsset(asset)
+    setCoverAsset(asset, coverPlan.job.fetch_url)
     setNotice(['已设为封面', imageCost(coverPlan.job), '请保存草稿'].filter(Boolean).join(' · '))
   })
   const completedCover = coverPlan?.job?.state === 'succeeded' ? coverPlan.job.asset_id : undefined
@@ -521,10 +521,10 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
     void generateImage(plan, currentEntry)
   }
 
-  function setCoverAsset(asset: string) {
+  function setCoverAsset(asset: string, coverFetchURL?: string) {
     if (ai.chatting) ai.stop()
     if (coverPlan) changeImage(coverPlan.id)
-    setEntry(previous => ({ article: { ...previous.article, cover_asset_id: asset, thumb_media_id: '', thumb_url: '' } }))
+    setEntry(previous => ({ coverFetchURL, article: { ...previous.article, cover_asset_id: asset, thumb_media_id: '', thumb_url: '' } }))
     setFieldError(undefined)
     setNotice('')
   }
@@ -739,6 +739,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, initialIm
                   if (ai.chatting) ai.stop()
                   setImagePurpose('cover')
                 } : undefined}
+                fetchURL={entry.coverFetchURL ?? platformDraft?.cover_fetch_urls?.[entry.article.cover_asset_id ?? '']}
                 plan={coverPlan} original={entry.coverOriginal ?? entry.cover ?? entry.article.cover_asset_id}
                 onDismiss={() => { if (coverPlan) changeImage(coverPlan.id) }}
                 onCrop={(file, coverOriginal) => {

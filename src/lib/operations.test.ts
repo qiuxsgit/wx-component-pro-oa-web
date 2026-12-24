@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { dispatchPath, loginPath, resumePath, switchedPath } from '../routes'
 import { api, operationURL } from './api'
-import { contentPath, draftAssetURL, platformDraftEditorPath, sanitizedArticle, uploadDraftAsset } from './officialContent'
+import { contentPath, draftAssetFile, draftAssetURL, platformDraftEditorPath, sanitizedArticle, uploadDraftAsset } from './officialContent'
 import { platformArticleInput } from '../pages/officialContent/draftEditing'
 
 const target = { tid: '9223372036854775807', appid: 'wx_a', page: 'editor' } as const
@@ -95,4 +95,32 @@ it('仅在 OSS 直传成功后确认限定的对象键，不向存储发送会�
   expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ ticket: 't', key: 'draft/1.jpg' })
   await expect(uploadDraftAsset(content, file)).rejects.toThrow('上传失败')
   expect(fetch).toHaveBeenCalledTimes(5)
+})
+
+it('重新裁剪时按资产 ID 获取公网地址，跨域读取不带会话且拒绝重定向', async () => {
+  const url = 'https://files.example/cover.png?signature=signed'
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { url } }))
+    .mockResolvedValueOnce(new Response('photo', { headers: { 'Content-Type': 'image/png' } }))
+  vi.stubGlobal('fetch', fetch)
+  const file = await draftAssetFile(content, '9007199254740993')
+  expect(fetch).toHaveBeenNthCalledWith(1, base + content + '/draft-assets/9007199254740993?use=fetch', expect.objectContaining({ credentials: 'same-origin' }))
+  expect(fetch).toHaveBeenNthCalledWith(2, url, expect.objectContaining({ credentials: 'omit', redirect: 'error' }))
+  expect(file.type).toBe('image/png')
+  expect(file.size).toBe(5)
+})
+
+it('优先复用随封面返回的地址，过期后只刷新一次', async () => {
+  const url = 'https://files.example/cover.png?signature=current'
+  const image = () => new Response('photo', { headers: { 'Content-Type': 'image/png' } })
+  const fetch = vi.fn().mockResolvedValueOnce(image()).mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { url } })).mockResolvedValueOnce(image())
+  vi.stubGlobal('fetch', fetch)
+  await draftAssetFile(content, '87', url)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch.mock.calls[0][0]).toBe(url)
+  await draftAssetFile(content, '87', 'https://files.example/old')
+  expect(fetch.mock.calls[2][0]).toBe(base + content + '/draft-assets/87?use=fetch')
+  expect(fetch.mock.calls[3][0]).toBe(url)
+  expect(fetch).toHaveBeenCalledTimes(4)
 })

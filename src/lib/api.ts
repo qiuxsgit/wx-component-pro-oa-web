@@ -132,13 +132,6 @@ export async function postEventStream(path: ApiPath, body: object, signal: Abort
   }
 }
 
-export async function imageApi(path: ApiPath, options?: Pick<RequestInit, 'signal' | 'cache'>): Promise<Blob> {
-  const response = await fetch(operationURL(path), { credentials: 'same-origin', ...options })
-  if (response.ok && response.headers.get('Content-Type')?.startsWith('image/')) return response.blob()
-  await readEnvelope(response)
-  throw new ApiError('暂时无法读取图片。', response.status)
-}
-
 function recoverSession() {
   const target = parseRoute(location.pathname)
   if (target) location.replace(loginPath(target))
@@ -194,11 +187,11 @@ export async function directUpload(form: UploadForm, file: File) {
   }
 }
 
-export async function projectPhoto(url: string, name: string, signal?: AbortSignal) {
-  const response = await fetch(url, { credentials: 'omit', signal })
+export async function directImageFile(url: string, name: string, signal?: AbortSignal) {
+  const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal })
   const type = response.headers.get('Content-Type')?.split(';')[0]
   if (!response.ok || (type !== 'image/jpeg' && type !== 'image/png')) {
-    throw new ApiError('项目图片暂时无法读取，请重新引用。', 502)
+    throw new ApiError('图片暂时无法读取，请重试。', 502)
   }
   return new File([await response.arrayBuffer()], name, { type })
 }

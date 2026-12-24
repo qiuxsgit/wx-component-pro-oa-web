@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify'
 import { standaloneSite } from '../routes'
-import { api, operationURL, type ApiPath, directUpload, type UploadForm } from './api'
+import { api, directImageFile, operationURL, type ApiPath, directUpload, type UploadForm } from './api'
 import { authorizerPath } from './model'
 
 export type MaterialType = 'image' | 'voice' | 'video' | 'news'
@@ -59,6 +59,7 @@ export interface Draft extends ContentItem {
 }
 
 export interface PlatformDraft extends ContentItem {
+  cover_fetch_urls?: Record<string, string>
   id: string
   revision: string
   articles: Article[]
@@ -125,6 +126,15 @@ export const platformDraftPath = (path: ApiPath, id: string): ApiPath =>
   `${path}/platform-drafts/${encodeURIComponent(id)}`
 // 只引用稳定的鉴权入口，让浏览器在每次读取时跟随临时重定向。
 export const draftAssetPath = (path: ApiPath, id: string): ApiPath => `${path}/draft-assets/${encodeURIComponent(id)}`
+export async function draftAssetFile(path: ApiPath, id: string, signedURL?: string) {
+  if (signedURL) {
+    try { return await directImageFile(signedURL, 'cover-original') }
+    catch { /* Refresh the short-lived link once, after checking asset ownership again. */ }
+  }
+  const { url } = await api<{ url: string }>(`${draftAssetPath(path, id)}?use=fetch`)
+  return directImageFile(url, 'cover-original')
+}
+
 export const draftAssetURL = (path: ApiPath, id: string) => operationURL(draftAssetPath(path, id))
 export const contentQuery = (path: ApiPath, params: Record<string, string | number>): ApiPath =>
   `${path}?${new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))}`
