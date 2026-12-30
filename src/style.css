@@ -124,3 +124,24 @@ h2 { font-size: 16px; font-weight: 600; line-height: 24px; }
 .wechat-account-heading-title .ant-tag { flex: none; margin: 0; font-size: 11px; line-height: 16px; padding-inline: 5px; }
 .wechat-account-heading-id, .wechat-account-heading-id .ant-typography { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .wechat-account-heading-id .ant-typography { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.subscribe-summary, .subscribe-id .ant-typography > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subscribe-id .ant-typography { max-width: 100%; display: inline-flex; align-items: center; vertical-align: middle; }
+.subscribe-id .ant-typography-copy { flex: none; }
+.subscribe-dialog .ant-modal-body { overflow-y: auto; max-height: calc(100dvh - 180px); overflow-wrap: anywhere; }
+.subscribe-dialog .ant-alert { margin-block: 10px; }
+.subscribe-dialog h3 { margin: 0 0 8px; font-size: 15px; }
+.subscribe-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; padding: 8px 4px; }
+.subscribe-grid aside { background: var(--wash); padding: 18px; border-radius: 12px; align-self: start; }
+.subscribe-grid p { white-space: pre-wrap; margin-bottom: 12px; }
+.subscribe-grid label:not(.ant-checkbox-wrapper) { display: block; margin-bottom: 10px; }
+.subscribe-grid .ant-select, .subscribe-grid label > :is(.ant-input, .ant-input-affix-wrapper) { display: block; width: 100%; margin-top: 4px; }
+.subscribe-grid .ant-select, .subscribe-grid label > .ant-input-affix-wrapper { display: flex; }
+.subscribe-keywords { display: grid; gap: 10px; max-height: 340px; overflow: auto; padding: 4px 4px 12px; }
+.subscribe-keywords .subtle { display: block; }
+.subscribe-sort { display: block; width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); padding: 10px; text-align: left; font: inherit; cursor: grab; overflow-wrap: anywhere; }
+.subscribe-sort:active { cursor: grabbing; }
+.notification-tools { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+.notification-tools .ant-select { min-width: 120px; }
+.notification-note { padding: 10px 12px; }
+.notification-field { display: flex; align-items: center; gap: 4px; }
+.notification-field .subscribe-sort { flex: 1; }

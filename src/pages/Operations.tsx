@@ -2,12 +2,14 @@ import { Alert } from 'antd'
 import { lazy, Suspense } from 'react'
 import { Outlet, useOutletContext } from 'react-router-dom'
 import type { AccountContext } from '../Workbench'
-import { authorizerPath, workspacePath, type WeChatAccount, type WorkspaceDetail } from '../lib/model'
+import type { NotificationAccount } from '../lib/api'
+import { authorizerPath, workspacePath, type WorkspaceDetail } from '../lib/model'
 import { contentPath } from '../lib/officialContent'
 import { useRequest } from '../lib/useRequest'
 import { consolePath } from '../routes'
 import { Loading, RequestError } from '../ui'
 
+const Notifications = lazy(() => import('./Notifications').then(m => ({ default: m.Notifications })))
 const Fans = lazy(() => import('./Fans').then(m => ({ default: m.Fans })))
 const Analytics = lazy(() => import('./Analytics').then(m => ({ default: m.Analytics })))
 const Editor = lazy(() => import('./officialContent/DraftEditor').then(m => ({ default: m.OfficialDraftEditor })))
@@ -16,7 +18,7 @@ const AutoReply = lazy(() => import('./AutoReply').then(m => ({ default: m.AutoR
 
 export type OperationContext = {
   workspace: WorkspaceDetail
-  account: WeChatAccount
+  account: NotificationAccount
   path: ReturnType<typeof contentPath>
   onReauthorize: () => void
 }
@@ -33,7 +35,7 @@ export function Operations() {
   const { target, operator } = useOutletContext<AccountContext>()
   const { tid, appid } = target
   const [workspace, retryWorkspace] = useRequest<WorkspaceDetail>(workspacePath(tid))
-  const [account, retryAccount] = useRequest<WeChatAccount>(authorizerPath(tid, appid))
+  const [account, retryAccount] = useRequest<NotificationAccount>(authorizerPath(tid, appid))
   if (workspace.status === 'error') return <RequestError error={workspace.error} retry={retryWorkspace} />
   if (workspace.status === 'loading') return <Loading />
   if (account.status === 'error') return <RequestError error={account.error} retry={retryAccount} />
@@ -65,4 +67,20 @@ export function MenuPage() {
 
 export function ReplyPage() {
   return <AutoReply {...useOutletContext<OperationContext>()} />
+}
+
+function NotificationPage({ kind }: { kind: 'oa_subscribe' | 'oa_template' }) {
+  const { workspace, account } = useOutletContext<OperationContext>()
+  const permission = kind === 'oa_subscribe' ? 'oa.subscribe' : 'oa.template'
+  return <Notifications tid={workspace.tenant_id} account={account} kind={kind}
+    canManage={workspace.permissions.includes(permission + '.manage')}
+    canSend={workspace.permissions.includes(permission + '.send')} />
+}
+
+export function SubscriptionPage() {
+  return <NotificationPage kind="oa_subscribe" />
+}
+
+export function TemplatePage() {
+  return <NotificationPage kind="oa_template" />
 }

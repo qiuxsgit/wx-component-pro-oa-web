@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { routes } from './router'
 import './Workbench'
+import './pages/Notifications'
 import './pages/officialContent/ContentPage'
 import { ApiError, api, oaAPI } from './lib/api'
 import { loginPath } from './routes'
@@ -252,4 +253,35 @@ it('账号菜单提供当前空间的 MCP 令牌入口', async () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="账号菜单"]')!.click())
     expect(document.querySelector('a[href$="page=tokens"]')?.getAttribute('href')).toBe('/api/oa/v1/handoff/console?tid=10&appid=wx_a&page=tokens')
   } finally { act(() => root.unmount()); host.remove(); router.dispose() }
+})
+
+it('服务号交接后自动回复下方显示两类通知，恢复焦点时按最新权限更新操作', async () => {
+  const service = { ...operator, accounts: [{ ...operator.accounts[0], type: '服务号' }] }
+  const session = vi.mocked(oaAPI).mockResolvedValue({ ...service, permissions: ['oa.template.manage'] })
+  vi.mocked(api).mockImplementation(async url => {
+    if (url === base) return { appid: 'wx_a', account_type: 1, service_type: 2, verify_type: 0, auth_status: 1 }
+    if (url === '/tenants/10') return { tenant_id: '10', role: 'owner', permissions: [] }
+    if (url.endsWith('/templates')) return { items: [{ template_id: 'id', title: '服务', content: '{{thing1.DATA}}' }] }
+    return { available: '12800', frozen: '0', charged: '200' }
+  })
+  const router = await open(base + '/template-messages')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(host.querySelector('#sidebar')?.textContent).toContain('自动回复订阅通知模板消息')
+    expect(host.textContent).toContain('按编号添加')
+    expect(host.textContent).not.toContain('测试发送')
+    session.mockResolvedValue({ ...service, permissions: ['oa.subscribe.send'] })
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(host.textContent).not.toContain('按编号添加')
+    await act(async () => router.navigate(base + '/subscription-notices'))
+    expect(host.textContent).toContain('公共模板库')
+    expect(host.textContent).toContain('测试发送')
+    expect(host.textContent).not.toContain('删除')
+    expect(loginPath({ tid: '10', appid: 'wx_a', page: 'subscription-notices' })).toContain('page=subscription-notices')
+  } finally {
+    await act(async () => root.unmount())
+    router.dispose()
+  }
 })

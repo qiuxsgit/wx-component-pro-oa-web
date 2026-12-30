@@ -39,6 +39,8 @@ export const routes: RouteObject[] = [{
                 page('analytics', async () => (await operations()).AnalyticsPage),
                 page('menu', async () => (await operations()).MenuPage),
                 page('auto-reply', async () => (await operations()).ReplyPage),
+                page('subscription-notices', async () => (await operations()).SubscriptionPage),
+                page('template-messages', async () => (await operations()).TemplatePage),
                 {
                   path: 'content',
                   lazy: async () => ({ Component: (await content()).ContentLayout }),

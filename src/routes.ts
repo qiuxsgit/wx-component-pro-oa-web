@@ -5,7 +5,7 @@ import { routes } from './router'
 export type Target = {
   tid: string
   appid: string
-  page: 'overview' | 'access-keys' | 'docs' | `content/${View}` | 'editor' | 'menu' | 'auto-reply' | 'fans' | 'analytics'
+  page: 'overview' | 'access-keys' | 'docs' | `content/${View}` | 'editor' | 'menu' | 'auto-reply' | 'subscription-notices' | 'template-messages' | 'fans' | 'analytics'
 }
 
 export function consolePath(target?: Target): string {

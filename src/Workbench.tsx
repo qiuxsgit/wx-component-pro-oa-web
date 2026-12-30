@@ -37,7 +37,10 @@ export type AccountContext = {
   onSwitch: (appid: string) => void
 }
 
-function canVisit(operator: Operator, page: Target['page']) {
+function canVisit(operator: Operator, page: Target['page'], appid: string) {
+  if (page === 'subscription-notices' || page === 'template-messages') {
+    return operator.accounts.some(row => row.appid === appid && row.type === '服务号')
+  }
   if (page === 'access-keys') return operator.can_manage_keys
   if (page === 'content/settings') return operator.permissions?.some(p => p === 'oa.content.manage' || p === 'oa.mass.send')
   if (page === 'fans') return operator.permissions?.some(p => p === 'oa.fans.view' || p === 'oa.fans.manage')
@@ -96,7 +99,7 @@ function AccountWorkspace({ target }: { target: Target }) {
       const scope = await oaAPI<Operator>(next, '/context', { signal: controller.signal })
       if (controller.signal.aborted) return
       if (!scope.accounts.some(account => account.appid === appid)) throw new ApiError('目标公众号已不可访问。', 403)
-      if (!canVisit(scope, next.page)) next.page = 'overview'
+      if (!canVisit(scope, next.page, appid)) next.page = 'overview'
       await navigate(oaPath(next))
     } catch (error) {
       if (controller.signal.aborted) return
@@ -174,13 +177,15 @@ const pages = {
   analytics: { title: '数据分析', icon: <BarChartOutlined />, description: '查看账号、图文和群发数据。' },
   menu: { title: '自定义菜单', icon: <MenuOutlined />, description: '编排、预览并发布默认菜单和个性化菜单。' },
   'auto-reply': { title: '自动回复', icon: <MessageOutlined />, description: '设置关键词和事件回复，测试规则匹配。' },
+  'subscription-notices': { title: '订阅通知', icon: <BellOutlined />, description: '从公共模板库选用通知，向主动订阅的用户测试发送。' },
+  'template-messages': { title: '模板消息', icon: <FileTextOutlined />, description: '按编号添加模板，向关注服务号的用户测试发送。' },
   overview: { title: '账号概览', icon: <DashboardOutlined /> },
   'access-keys': { title: '访问密钥', icon: <KeyOutlined />, description: '管理网页授权和 JS-SDK 签名的接入权限。' },
   docs: { title: '接口文档', icon: <BookOutlined />, description: '查看请求签名规则、接口示例和错误说明。' },
 }
 
 type Section = keyof typeof pages
-const operationLinks = ['content/drafts', 'fans', 'analytics', 'menu', 'auto-reply'] as const
+const operationLinks = ['content/drafts', 'fans', 'analytics', 'menu', 'auto-reply', 'subscription-notices', 'template-messages'] as const
 const toolLinks = ['access-keys', 'docs'] as const
 
 export function WorkbenchLayout() {
@@ -192,7 +197,7 @@ export function WorkbenchLayout() {
   const denied = target.page === 'access-keys' && !operator.can_manage_keys
   const selected = denied ? 'overview' : target.page.startsWith('content/') ? 'content/drafts' : target.page as Section
   function navLink(page: Section) {
-    if (!canVisit(operator, page)) return null
+    if (!canVisit(operator, page, account.appid)) return null
     const to = oaPath({ ...target, page })
     const label = <>{pages[page].icon}{pages[page].title}</>
     return page === 'content/drafts' || (denied && page === 'overview')
@@ -258,7 +263,7 @@ export function KeysPage() {
 export function Overview() {
   const { account, target, operator } = useOutletContext<AccountContext>()
   function row(page: Exclude<Section, 'overview'>) {
-    if (!canVisit(operator, page)) return null
+    if (!canVisit(operator, page, account.appid)) return null
     return <div className="settings-row" key={page}>
       <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
       <RouteButton to={oaPath({ ...target, page })}>

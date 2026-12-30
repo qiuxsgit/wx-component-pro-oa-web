@@ -18,6 +18,8 @@ export async function getSiteBrand(signal: AbortSignal) {
   }
 }
 
+export type NotificationAccount = import('./model').WeChatAccount & { verify_type?: number }
+
 export class ApiError extends Error {
   constructor(message: string, readonly code: number, readonly subCode?: number, readonly requestId?: string) {
     super(message)
