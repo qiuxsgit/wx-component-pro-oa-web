@@ -1,7 +1,8 @@
 import { EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Alert, Button, Empty, Modal, Radio, Segmented, Select, Spin } from 'antd'
 import { useRef, useState } from 'react'
-import { api, errorText } from '../../lib/api'
+import { unlinkedButtons, useMiniLinks } from '../../lib/miniLinks'
+import { api, ApiError, errorText } from '../../lib/api'
 import { authorizerPath, type WeChatAccount, type WorkspaceDetail } from '../../lib/model'
 import type { MenuDraft, MenuLive, MenuOnline, MenuOperation, MenuPending, MenuState, MenuTag } from '../../lib/officialMenu'
 import { useRequest } from '../../lib/useRequest'
@@ -45,7 +46,7 @@ export function MenuPage({ workspace, account, onReauthorize }: {
   const [selection, select] = useState('')
   const [edit, setEdit] = useState<MenuDraft>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | { message: string; id?: string; version: number }>('')
   const [message, setMessage] = useState('')
   const [dialog, setDialog] = useState<'new' | 'rename' | 'match'>()
   const [modal, context] = Modal.useModal()
@@ -63,6 +64,10 @@ export function MenuPage({ workspace, account, onReauthorize }: {
   const target = defaultMenu ? live?.menu : list.find(m => m.menuid === menuID)
   const bound = defaultMenu ? main : drafts.find(d => d.menuid === menuID)
   const current: MenuDraft | undefined = online ? target && { ...blank, ...target, kind: defaultMenu ? 'default' : 'conditional' } : draft
+  const hasMini = current?.button.some(b => b.type === 'miniprogram' || b.sub_button?.some(s => s.type === 'miniprogram'))
+  const links = useMiniLinks(workspace.tenant_id, account.appid, authorized && !!hasMini)
+  const failed = typeof error !== 'string' && current && error.id === current.id && error.version === current.version
+  const issues = failed && links.items ? unlinkedButtons(current.button, links.items) : []
   const frozen = isFrozen(pending, online ? bound : draft)
   const importLocked = pending && !pending.transferred && target?.menuid && (pending.old_id === target.menuid ||
     pending.new_id === target.menuid || (pending.action === 'publish' && !pending.before?.includes(target.menuid)))
@@ -113,7 +118,10 @@ export function MenuPage({ workspace, account, onReauthorize }: {
       setEdit(undefined)
       setMessage(success)
     } catch (e) {
-      setError(errorText(e))
+      if (action === 'publish' && draft && e instanceof ApiError && e.subCode === 50204) {
+        setError({ message: e.message, id: draft.id, version: draft.version })
+        links.refresh()
+      } else setError(errorText(e))
     } finally {
       reload()
       if (action !== 'save' && action !== 'discard') refresh()
@@ -219,6 +227,13 @@ export function MenuPage({ workspace, account, onReauthorize }: {
           onClick={() => wechat('publish')}>发布到微信</Button>}
       </>}
     </div>
+    {failed && <Alert type="error" showIcon title={'菜单发布失败。' + error.message}
+      description={<>
+        {issues.map(issue => <Button key={issue.path.join('-')} size="small" type="link" aria-label={'定位菜单：' + issue.name}
+          onClick={() => editor.current?.focusAppID(issue.path)}>{issue.name} · {issue.label}</Button>)}
+        {links.error && <span>{links.error}</span>}
+      </>}
+      action={<Button size="small" loading={links.loading} onClick={links.refresh}>刷新关联状态</Button>} />}
     {state.status === 'error' && <Alert type="error" title={'草稿读取失败 · ' + errorText(state.error)} action={<Button onClick={reload}>重试</Button>} />}
     {(!authorized || remote.status === 'error') && <Alert type="warning"
       title={(!authorized ? '账号授权已失效' : remote.status === 'error' ? '微信线上读取失败 · ' + errorText(remote.error) : '') +
@@ -234,7 +249,7 @@ export function MenuPage({ workspace, account, onReauthorize }: {
     {online && (live?.manual || target?.unsupported) ? <div className="om-blank">
       {live?.manual ? '微信公众平台手工菜单' : '含暂不支持的配置'}，仅可查看，无法导入。
       <pre className="om-data">{JSON.stringify(live?.manual ?? target, null, 2)}</pre>
-    </div> : current ? <MenuEditor key={String(online) + selection} ref={editor} draft={current}
+    </div> : current ? <MenuEditor key={String(online) + selection} ref={editor} draft={current} links={authorized ? links : undefined}
       readOnly={!writable || busy} onChange={change} workspace={workspace} account={account}
       tags={tags.status === 'success' ? tags.data.tags : undefined} source={online ? '微信线上' : '工作空间草稿'} /> :
       <div className="om-blank">{online ? live ? <Empty description={selection ? '该线上菜单已下线' : '暂无线上菜单'} /> :
@@ -244,7 +259,7 @@ export function MenuPage({ workspace, account, onReauthorize }: {
       <div role="status">{current && <>{status}{!online && draft?.updated_at && ' · v' + draft.version + ' · ' + draft.updated_by + ' · ' + new Date(draft.updated_at).toLocaleString('zh-CN')} </>}
         {!online && noDefault && '请先发布默认菜单。'}
         {busy ? '处理中…' : message}
-        {error && <span role="alert">{error}</span>}
+        {typeof error === 'string' && error && <span role="alert">{error}</span>}
       </div>
       <div className="om-end" />
       {!online && <Button type="text" icon={<ReloadOutlined />} disabled={busy} onClick={() => switchTo(false, selection === 'new' ? '' : selection, reload)}>重载草稿</Button>}

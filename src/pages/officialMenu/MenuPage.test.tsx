@@ -1,3 +1,4 @@
+import { unlinkedButtons } from '../../lib/miniLinks'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
@@ -84,4 +85,13 @@ it('覆盖已有草稿时仅提交当前线上摘要和关联草稿版本', () =
     revision: 'rev', id: '12', version: 1, name: '会员', kind: 'conditional', menuid: online.menuid,
   })
   expect(importOperation('rev', online, 'conditional').name).toContain(online.menuid)
+})
+
+it('按路径定位同名和重复引用，缺 AppID 不猜测', () => {
+  const mini = { name: '同名', type: 'miniprogram', appid: 'wx1234567890123456' }
+  const buttons = [mini, { name: '更多', sub_button: [mini, { ...mini, appid: 'wx2222222222222222' }] }]
+  expect(unlinkedButtons(buttons, []).map(x => x.path)).toEqual([[0], [1, 0], [1, 1]])
+  expect(unlinkedButtons(buttons, [{ status: 3 }])).toEqual([])
+  expect(unlinkedButtons(buttons, [{ status: 1, appid: mini.appid }]).map(x => x.path)).toEqual([[1, 1]])
+  expect(unlinkedButtons(buttons, [{ status: 2, appid: mini.appid }])[0].label).toContain('小程序管理员')
 })

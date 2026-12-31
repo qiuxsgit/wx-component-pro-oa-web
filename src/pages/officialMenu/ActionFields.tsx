@@ -2,6 +2,8 @@ import {
   AppstoreOutlined, CameraOutlined, EnvironmentOutlined, FolderOpenOutlined, LinkOutlined,
   PictureOutlined, QrcodeOutlined, ReadOutlined, ScanOutlined, SelectOutlined, SendOutlined, WechatOutlined,
 } from '@ant-design/icons'
+import { candidates, linkState, type MiniLinksControl } from '../../lib/miniLinks'
+import { LinkDialog } from '../miniLinks/LinkDialog'
 import { AutoComplete, Button, Input, Modal, Segmented } from 'antd'
 import { useId, useState } from 'react'
 import { workspacePath, type WeChatAccount } from '../../lib/model'
@@ -41,15 +43,19 @@ export function ContentPicker({ tenant, appid, media, fixedKind, choose, close }
   </Modal>
 }
 
-export function ActionFields({ item, update, readOnly, tenant, appid }: {
+export function ActionFields({ item, update, readOnly, tenant, appid, links, account, canLink }: {
+  links?: MiniLinksControl; account?: WeChatAccount; canLink?: boolean
   item: MenuButton; update: (item: MenuButton) => void; readOnly: boolean; tenant: string; appid: string
 }) {
   const group = useId()
   const [picker, setPicker] = useState(false)
+  const [linking, setLinking] = useState(false)
+  const id = item.appid?.trim() ?? ''
+  const state = links?.items && /^wx[a-zA-Z0-9]{16}$/.test(id) ? linkState(links.items, id) : undefined
   const mini = item.type === 'miniprogram'
   const [accounts] = useRequest<{ items: WeChatAccount[] }>(mini && !readOnly ? `${workspacePath(tenant)}/authorizers` : null)
-  const options = accounts.status === 'success' ? accounts.data.items.filter(a => a.account_type === 2 && a.auth_status === 1)
-    .map(a => ({ value: a.appid, label: a.nick_name + ' · ' + a.appid })) : []
+  const choices = accounts.status === 'success' ? candidates(accounts.data.items) : []
+  const options = choices.map(a => ({ value: a.appid, label: a.nick_name + ' · ' + a.appid }))
   function field(key: 'url' | 'key' | 'media_id' | 'article_id' | 'pagepath', label: string) {
     const pick = key === 'media_id' || key === 'article_id'
     return <div data-field={key}>
@@ -74,10 +80,22 @@ export function ActionFields({ item, update, readOnly, tenant, appid }: {
       </div>)}
     </div>
     {mini ? <>
-      <div className="om-label">小程序 AppID</div>
+      <div className="om-label">小程序 AppID
+        {links && <Button type="link" size="small" loading={links.loading} onClick={links.refresh}>刷新关联状态</Button>}
+      </div>
       <div data-field="appid"><AutoComplete aria-label="小程序 AppID" disabled={readOnly} value={item.appid ?? ''} options={options}
         placeholder="选择已授权小程序或手填 AppID" onChange={appid => update({ ...item, appid })} /></div>
       {accounts.status === 'error' && <small>小程序列表加载失败，可手填 AppID。</small>}
+      {links && <>
+        {links.error && <div role="alert">{links.error}</div>}
+        {state && <div className="om-label">
+          <span>{state.label}</span>
+          {canLink && !readOnly && state.canLink && account && <Button type="link" size="small" onClick={() => setLinking(true)}>发起关联</Button>}
+        </div>}
+        {links.receipt?.id === id && <div role="status">{links.message}</div>}
+        {linking && account && canLink && !readOnly && links.items && <LinkDialog tenant={tenant} account={account}
+          links={links} target={{ appid: id, nickname: choices.find(a => a.appid === id)?.nick_name }} close={() => setLinking(false)} />}
+      </>}
       {field('pagepath', '页面路径')}
       <div data-field="url" style={{ marginTop: 10 }}>
         <MiniProgramFallback value={item.url} readOnly={readOnly} onChange={url => update({ ...item, url })} />

@@ -6,6 +6,7 @@ import {
   menuAt, menuBytes, validateMenu, type MenuButton, type MenuDraft, type MenuError,
   type MenuPath, type MenuRule, type MenuTag,
 } from '../../lib/officialMenu'
+import type { MiniLinksControl } from '../../lib/miniLinks'
 import { ActionFields } from './ActionFields'
 import { MenuPreview } from './MenuPreview'
 import { MenuTree } from './MenuTree'
@@ -37,8 +38,9 @@ function Rules({ rule, tags, update, readOnly }: {
   </div>
 }
 
-export interface MenuEditorHandle { validate: (publish: boolean) => MenuError | undefined }
-export function MenuEditor({ ref, draft, readOnly, onChange, workspace, account, tags, source }: {
+export interface MenuEditorHandle { focusAppID: (path: MenuPath) => void; validate: (publish: boolean) => MenuError | undefined }
+export function MenuEditor({ ref, draft, readOnly, onChange, workspace, account, tags, source, links }: {
+  links?: MiniLinksControl
   ref?: Ref<MenuEditorHandle>; draft: MenuDraft; readOnly: boolean; onChange: (draft: MenuDraft) => void
   workspace: WorkspaceDetail; account: WeChatAccount; tags?: MenuTag[]; source?: string
 }) {
@@ -62,6 +64,10 @@ export function MenuEditor({ ref, draft, readOnly, onChange, workspace, account,
     })
   }
   useImperativeHandle(ref, () => ({
+    focusAppID(path) {
+      select(path)
+      focus('appid')
+    },
     validate(publish) {
       const issue = validateMenu(draft, publish)
       setError(issue)
@@ -131,7 +137,8 @@ export function MenuEditor({ ref, draft, readOnly, onChange, workspace, account,
         <Input data-field="name" aria-label="菜单名称" value={item.name} readOnly={readOnly} status={bytes > limit ? 'error' : undefined}
           onChange={e => edit({ ...item, name: e.target.value })} />
         {item.sub_button?.length ? <p>点击该菜单将展开子菜单。</p> : <>
-          <ActionFields item={item} update={edit} readOnly={readOnly} tenant={workspace.tenant_id} appid={account.appid} />
+          <ActionFields item={item} update={edit} readOnly={readOnly} tenant={workspace.tenant_id} appid={account.appid}
+            links={links} account={account} canLink={workspace.role === 'owner' || workspace.permissions.includes('oa.miniprogram.manage')} />
           {!readOnly && j === undefined && <Button type="link" icon={<PlusOutlined />} onClick={() => add(i)}>添加子菜单</Button>}
         </>}
       </> : <p>暂无菜单{!readOnly && '，请在左侧添加一级菜单。'}</p>}

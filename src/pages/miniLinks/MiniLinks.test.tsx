@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { MenuPage } from '../officialMenu/MenuPage'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -81,4 +83,54 @@ it('支持手填且查询权限不足时不显示写入入口', async () => {
   await render(workspace.permissions, 'oa2')
   expect(body.textContent).toContain('请重新授权')
   expect(button('关联小程序')).toBeUndefined()
+})
+
+async function openMenu(failed = false) {
+  const draft = { kind: 'default', id: '8', version: 5, name: '默认菜单',
+    button: [{ name: '原名', type: 'miniprogram', appid: id, pagepath: 'pages/index', url: 'https://example.org' }] }
+  vi.mocked(api).mockImplementation(async url => {
+    if (url.endsWith('/drafts')) return { drafts: [draft] }
+    if (url.endsWith('/live')) return { revision: 'r' }
+    if (url.endsWith('/mini-links') && failed) throw new ApiError('请重新授权', 403)
+    if (url.endsWith('/publish')) throw new ApiError('请完成关联后再发布。（45064）', 502, 50204)
+    return { items: [], tags: [] }
+  })
+  const router = createMemoryRouter([{ path: '/', element: <MenuPage account={account} onReauthorize={vi.fn()}
+    workspace={{ ...workspace, role: 'owner' }} /> }])
+  await act(async () => root.render(<RouterProvider router={router} />))
+}
+
+function editName() {
+  const input = body.querySelector<HTMLInputElement>('input[aria-label="菜单名称"]')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '新名字')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  return input
+}
+
+it('菜单原地申请保留未保存菜单和版本，不保存或发布', async () => {
+  await openMenu()
+  const input = editName()
+  await click('发起关联')
+  const confirm = body.querySelector<HTMLButtonElement>('.ant-modal-footer .ant-btn-primary')!
+  await act(async () => confirm.click())
+  expect(input.value).toBe('新名字')
+  expect(body.querySelector<HTMLInputElement>('input[aria-label="页面路径"]')?.value ?? body.querySelector<HTMLInputElement>('[data-field="pagepath"] input')?.value).toBe('pages/index')
+  expect(body.querySelector<HTMLInputElement>('input[aria-label="备用网页"]')?.value).toBe('https://example.org')
+  expect(body.textContent).toContain('申请已提交')
+  expect(vi.mocked(api).mock.calls.filter(([, opts]) => opts?.method === 'POST').map(([url]) => url)).toEqual(['/tenants/1/authorizers/oa/mini-links/link'])
+})
+
+it.each([true, false])('发布失败按最新数据定位，查询失败 %s 时保留提示并允许编辑', async failed => {
+  await openMenu(failed)
+  await click('发布到微信')
+  const confirm = body.querySelector<HTMLButtonElement>('.ant-modal-confirm .ant-btn-primary')!
+  await act(async () => confirm.click())
+  expect(body.textContent).toContain('45064')
+  expect(!!body.querySelector('[aria-label="定位菜单：原名"]')).toBe(!failed)
+  if (failed) expect(body.textContent).toContain('请重新授权')
+  editName()
+  expect(body.textContent).not.toContain('45064')
+  expect(body.querySelector('[aria-label="定位菜单：原名"]')).toBeNull()
 })

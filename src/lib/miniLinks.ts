@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, ApiError, errorText } from './api'
 import { authorizerPath, type WeChatAccount } from './model'
+import type { MenuButton, MenuPath } from './officialMenu'
 import { useRequest } from './useRequest'
 
 export interface MiniLink {
@@ -67,3 +68,17 @@ export function useMiniLinks(tid: string, appid: string, enabled: boolean) {
 }
 
 export type MiniLinksControl = ReturnType<typeof useMiniLinks>
+
+export function unlinkedButtons(buttons: MenuButton[], items: MiniLink[]) {
+  const issues: { path: MenuPath; name: string; label: string }[] = []
+  function check(button: MenuButton, path: MenuPath) {
+    if (button.type !== 'miniprogram' || !button.appid) return
+    const { label } = linkState(items, button.appid)
+    if (label !== '已关联' && label !== '待核实') issues.push({ path, name: button.name, label })
+  }
+  buttons.forEach((button, i) => {
+    check(button, [i])
+    button.sub_button?.forEach((child, j) => check(child, [i, j]))
+  })
+  return issues
+}
