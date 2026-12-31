@@ -1,4 +1,4 @@
-import { parseRoute, loginPath, type Target } from '../routes'
+import { parseRoute, loginPath, type OATarget } from '../routes'
 
 export type Operator = {
   operator_id: string
@@ -8,6 +8,10 @@ export type Operator = {
   can_manage_keys: boolean
   permissions?: string[]
   accounts: { appid: string; name: string; head_img: string; type: '公众号' | '服务号' }[]
+}
+
+export type WorkspaceOperator = Pick<Operator, 'operator_id' | 'workspace_name' | 'permissions' | 'accounts'> & {
+  role: 'owner' | 'admin' | 'user'
 }
 
 export async function getSiteBrand(signal: AbortSignal) {
@@ -26,11 +30,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function oaAPI<T>(target: Target, path: `/${string}`, options: RequestInit = {}): Promise<T> {
+export async function oaAPI<T>(target: OATarget, path: `/${string}`, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
   if (options.method && options.method !== 'GET') headers.set('X-Workspace-Request', '1')
   if (options.body) headers.set('Content-Type', 'application/json')
-  const response = await fetch(`/api/oa/v1/tenants/${target.tid}/authorizers/${target.appid}${path}`, {
+  const scope = target.appid ? `authorizers/${target.appid}` : 'workspace'
+  const response = await fetch(`/api/oa/v1/tenants/${target.tid}/${scope}${path}`, {
     ...options, headers, credentials: 'same-origin',
   })
   if (!response.ok) {
@@ -47,7 +52,7 @@ export function operationURL(path: ApiPath) {
   let account = /^\/tenants\/\d+\/authorizers\/[A-Za-z0-9_-]+(?=\/|$)/.exec(path)?.[0]
   if (!account) {
     const target = parseRoute(location.pathname)
-    if (!target) throw new ApiError('请从公众号工作台打开。', 400)
+    if (!target?.appid) throw new ApiError('请从公众号工作台打开。', 400)
     account = `/tenants/${target.tid}/authorizers/${target.appid}`
   }
   return `/api/oa/v1${account}/operations${path}`

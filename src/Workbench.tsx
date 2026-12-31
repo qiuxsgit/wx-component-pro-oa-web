@@ -7,8 +7,8 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { Link, NavLink, Outlet, useLocation, useMatches, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { AccountIdentity, Brand, BrandProvider, FollowWeChat, RouteButton, useBrand } from './ui'
 import { WorkspaceCredits } from './WorkspaceCredits'
-import { ApiError, oaAPI, type Operator } from './lib/api'
-import { consolePath, consoleUserPath, loginPath, resumePath, oaPath, routeTarget, shouldStartHandoff, type Target } from './routes'
+import { ApiError, oaAPI, type Operator, type WorkspaceOperator } from './lib/api'
+import { consolePath, consoleUserPath, loginPath, resumePath, oaPath, routeTarget, shouldStartHandoff, type Target, type OATarget, type WorkspaceTarget } from './routes'
 import { AccessKeys } from './pages/AccessKeys'
 
 export function Site() {
@@ -25,7 +25,7 @@ export function NotFound() {
 
 export function AccountLayout() {
   const target = routeTarget(useParams(), useMatches().at(-1)?.handle)
-  return target ? <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} /> : <NotFound />
+  return target?.appid ? <AccountWorkspace key={`${target.tid}/${target.appid}`} target={target} /> : <NotFound />
 }
 
 export type AccountContext = {
@@ -48,21 +48,17 @@ function canVisit(operator: Operator, page: Target['page'], appid: string) {
   return true
 }
 
-function AccountWorkspace({ target }: { target: Target }) {
+function useOperator<T>(target: OATarget) {
   const navigate = useNavigate()
-  const [result, setResult] = useState<Operator | Error>()
-  const [switchError, setSwitchError] = useState('')
-  const [switching, setSwitching] = useState(false)
+  const [result, setResult] = useState<T | Error>()
   const [revision, setRevision] = useState(0)
-  const switchRequest = useRef<AbortController | null>(null)
-  useEffect(() => () => switchRequest.current?.abort(), [])
-  // 同一账号切换栏目只替换内容，首次进入和恢复焦点时核验会话。
+  // 同一范围切换栏目只替换内容，首次进入和恢复焦点时核验会话。
   const { search } = useLocation()
   const currentTarget = useEffectEvent(() => target)
   const currentSearch = useEffectEvent(() => search)
   useEffect(() => {
     const ctrl = new AbortController()
-    void oaAPI<Operator>(currentTarget(), '/context', { signal: ctrl.signal }).then(value => {
+    void oaAPI<T>(currentTarget(), '/context', { signal: ctrl.signal }).then(value => {
       if (ctrl.signal.aborted) return
       if (!shouldStartHandoff(currentSearch())) {
         void navigate(resumePath(currentTarget(), currentSearch()), { replace: true })
@@ -87,6 +83,56 @@ function AccountWorkspace({ target }: { target: Target }) {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [])
+
+  return { result, setRevision, search, navigate }
+}
+
+function OperatorStatus({ target, result }: { target: OATarget; result?: Error }) {
+  const { search } = useLocation()
+  if (!result) return <Entry target={target}><Spin delay={200} description="正在核验公众号权限" /></Entry>
+  return <Entry target={target}>
+    <Alert type="error" showIcon title={result instanceof ApiError ? result.message : '暂时无法读取公众号权限。'}
+      action={<Button onClick={() => result instanceof ApiError && result.code === 401 ? window.location.replace(loginPath(target, search)) : window.location.reload()}>重试</Button>} />
+  </Entry>
+}
+
+export function WorkspaceLayout() {
+  const target = routeTarget(useParams(), useMatches().at(-1)?.handle)
+  return target && target.appid === undefined ? <Workspace key={target.tid} target={target} /> : <NotFound />
+}
+
+const workspacePages = [
+  ['workspace', '运营首页'], ['workspace/topics', '选题库'], ['workspace/calendar', '运营日历'],
+] as const
+
+function Workspace({ target }: { target: WorkspaceTarget }) {
+  const { result } = useOperator<WorkspaceOperator>(target)
+  if (!result || result instanceof Error) return <OperatorStatus target={target} result={result} />
+  return <div className="workspace-layout">
+    <header className="top-bar">{result.workspace_name}<RightOutlined className="top-bar-caret" />
+      <span className="workspace-route">{workspacePages.find(([page]) => page === target.page)?.[1]}</span>
+    </header>
+    <aside id="sidebar">
+      <Brand />
+      <nav aria-label="公众号运营">{workspacePages.map(([page, label]) =>
+        <NavLink key={page} end to={oaPath({ tid: target.tid, page })}>{label}</NavLink>)}</nav>
+      <BackLink target={target} />
+    </aside>
+    <main className="work-main">
+      {result.accounts.length ? result.accounts.map(account =>
+        <Link key={account.appid} to={oaPath({ tid: target.tid, appid: account.appid, page: 'overview' })}>
+          <AccountAvatar account={account} />{account.name || account.appid}
+        </Link>) : '暂无可访问的公众号'}
+    </main>
+  </div>
+}
+
+function AccountWorkspace({ target }: { target: Target }) {
+  const { result, setRevision, search, navigate } = useOperator<Operator>(target)
+  const [switchError, setSwitchError] = useState('')
+  const [switching, setSwitching] = useState(false)
+  const switchRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => switchRequest.current?.abort(), [])
 
   async function switchAccount(appid: string) {
     if (switchRequest.current || appid === target.appid) return
@@ -113,11 +159,7 @@ function AccountWorkspace({ target }: { target: Target }) {
     }
   }
 
-  if (!result) return <Entry target={target}><Spin delay={200} description="正在核验公众号权限" /></Entry>
-  if (result instanceof Error) return <Entry target={target}>
-    <Alert type="error" showIcon title={result instanceof ApiError ? result.message : '暂时无法读取公众号权限。'}
-      action={<Button onClick={() => result instanceof ApiError && result.code === 401 ? window.location.replace(loginPath(target, search)) : window.location.reload()}>重试</Button>} />
-  </Entry>
+  if (!result || result instanceof Error) return <OperatorStatus target={target} result={result} />
   const account = result.accounts.find(row => row.appid === target.appid)
   if (!account) return <Entry target={target}><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Entry>
   return <Outlet key={result.operator_id} context={{
@@ -160,11 +202,11 @@ function UserActions({ target, operator }: { target: Target; operator: Operator 
   </div>
 }
 
-function BackLink({ target }: { target?: Target }) {
+function BackLink({ target }: { target?: OATarget }) {
   return <Button type="text" className="back-link" icon={<ArrowLeftOutlined />} href={consolePath(target)}>返回微信工作台</Button>
 }
 
-function Entry({ target, children }: { target?: Target; children: ReactNode }) {
+function Entry({ target, children }: { target?: OATarget; children: ReactNode }) {
   return <>
     <header className="top-bar"><Brand /><BackLink target={target} /></header>
     <main className="work-main">{children}</main>

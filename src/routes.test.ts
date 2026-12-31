@@ -28,3 +28,11 @@ it('失败回调不再自动发起登录，返回控制台时由服务端解析�
     expect(consoleUserPath(target, page)).toBe(`/api/oa/v1/handoff/console?tid=${tid}&appid=${appid}&page=${page}`)
   }
 })
+
+it.each(['workspace', 'workspace/topics', 'workspace/calendar'] as const)('空间路由 %s 不借用账号', page => {
+  const path = '/tenants/' + tid + '/' + page
+  expect(parseRoute(path)).toEqual({ tid, page })
+  expect(oaPath({ tid, page })).toBe(path)
+  expect(parseRoute(base + '/' + page)).toBeNull()
+  expect(parseRoute('/tenants/1/workspace/editor')).toBeNull()
+})

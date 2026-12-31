@@ -285,3 +285,26 @@ it('服务号交接后自动回复下方显示两类通知，恢复焦点时按�
     router.dispose()
   }
 })
+
+it('空间交接恢复原栏目，零账号可进入，撤权清空', async () => {
+  const target = { tid: '10', page: 'workspace/calendar' } as const
+  expect(loginPath(target, '?appid=wx_a')).toBe('/api/oa/v1/handoff/start?tid=10&page=workspace%2Fcalendar')
+  const context = vi.mocked(oaAPI).mockResolvedValue({ ...operator, accounts: [], role: 'user' })
+  const path = '/tenants/10/workspace/calendar'
+  const router = await open(path + '?oa_handoff=1')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(router.state.location.pathname + router.state.location.search).toBe(path)
+    expect(host.textContent).toContain('测试空间')
+    expect(host.querySelector('nav [aria-current]')?.textContent).toContain('运营日历')
+    context.mockRejectedValue(new ApiError('空间权限已撤销', 403))
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(host.textContent).not.toContain('测试空间')
+    expect(host.textContent).toContain('空间权限已撤销')
+  } finally {
+    await act(async () => root.unmount())
+    router.dispose()
+  }
+})

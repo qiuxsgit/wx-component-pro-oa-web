@@ -8,9 +8,17 @@ export type Target = {
   page: 'overview' | 'access-keys' | 'docs' | `content/${View}` | 'editor' | 'menu' | 'auto-reply' | 'subscription-notices' | 'template-messages' | 'fans' | 'analytics'
 }
 
-export function consolePath(target?: Target): string {
+export type WorkspaceTarget = {
+  tid: string
+  appid?: never
+  page: 'workspace' | 'workspace/topics' | 'workspace/calendar'
+}
+
+export type OATarget = Target | WorkspaceTarget
+
+export function consolePath(target?: OATarget): string {
   const path = '/api/oa/v1/handoff/console'
-  return target ? `${path}?${new URLSearchParams({ tid: target.tid, appid: target.appid })}` : path
+  return target ? `${path}?${new URLSearchParams(target.appid ? { tid: target.tid, appid: target.appid } : { tid: target.tid })}` : path
 }
 
 export function shouldStartHandoff(search: string): boolean {
@@ -21,17 +29,21 @@ function positiveID(value: string) {
   return /^[1-9]\d{0,18}$/.test(value) && (value.length < 19 || value <= '9223372036854775807')
 }
 
-export function routeTarget({ tid, appid }: { tid?: string; appid?: string }, page: unknown): Target | null {
+export function routeTarget({ tid, appid }: { tid?: string; appid?: string }, page: unknown): OATarget | null {
+  if (page === 'workspace' || page === 'workspace/topics' || page === 'workspace/calendar') {
+    return tid && positiveID(tid) && appid === undefined ? { tid, page } : null
+  }
   if (!tid || !positiveID(tid) || !appid || !/^[A-Za-z0-9_-]{1,32}$/.test(appid) || typeof page !== 'string') return null
   return { tid, appid, page: page as Target['page'] }
 }
 
-export function parseRoute(path: string): Target | null {
+export function parseRoute(path: string): OATarget | null {
   const match = matchRoutes(routes, path)?.at(-1)
   return match ? routeTarget(match.params, match.route.handle) : null
 }
 
-export function oaPath({ tid, appid, page }: Target): string {
+export function oaPath({ tid, appid, page }: OATarget): string {
+  if (!appid) return `/tenants/${tid}/${page}`
   const base = `/tenants/${tid}/authorizers/${appid}`
   return page === 'overview' ? base : `${base}/${page}`
 }
@@ -52,7 +64,7 @@ export function mcpPushRequest(params: URLSearchParams) {
     params.getAll('mcp_revision').length === 1 && revision && positiveID(revision)) return { id, revision }
 }
 
-function businessQuery(page: Target['page'], search: string) {
+function businessQuery(page: OATarget['page'], search: string) {
   const params = new URLSearchParams(search)
   const result = new URLSearchParams()
   const unique = (key: string) => params.getAll(key).length === 1 ? params.get(key) : null
@@ -74,15 +86,15 @@ function businessQuery(page: Target['page'], search: string) {
   return result
 }
 
-export function loginPath(target: Target, search = window.location.search): string {
-  const params = new URLSearchParams({ tid: target.tid, appid: target.appid, page: target.page })
+export function loginPath(target: OATarget, search = window.location.search): string {
+  const params = new URLSearchParams(target.appid ? { tid: target.tid, appid: target.appid, page: target.page } : { tid: target.tid, page: target.page })
   const query = businessQuery(target.page, search)
   // 交接失败时回调地址可能只剩标记，手动重试仍需恢复原稿或任务。
   if (query.size || shouldStartHandoff(search)) sessionStorage.setItem('oa:resume:' + oaPath(target), query.toString())
   return `/api/oa/v1/handoff/start?${params}`
 }
 
-export function resumePath(target: Target, search: string) {
+export function resumePath(target: OATarget, search: string) {
   const path = oaPath(target)
   const key = 'oa:resume:' + path
   const saved = sessionStorage.getItem(key)

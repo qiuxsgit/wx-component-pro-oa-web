@@ -22,6 +22,15 @@ export const routes: RouteObject[] = [{
   children: [
     { index: true, lazy: async () => ({ Component: (await workbench()).Home }) },
     {
+      path: 'tenants/:tid/workspace',
+      lazy: async () => ({ Component: (await workbench()).WorkspaceLayout }),
+      children: [
+        { index: true, handle: 'workspace', element: null },
+        { path: 'topics', handle: 'workspace/topics', element: null },
+        { path: 'calendar', handle: 'workspace/calendar', element: null },
+      ],
+    },
+    {
       path: 'tenants/:tid/authorizers/:appid',
       lazy: async () => ({ Component: (await workbench()).AccountLayout }),
       children: [
