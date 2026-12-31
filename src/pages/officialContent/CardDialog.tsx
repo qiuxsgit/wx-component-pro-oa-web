@@ -5,8 +5,9 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { errorText, type ApiPath } from '../../lib/api'
 import { cardAvatar, cardView, profileID, validAppID, validPage, type ArticleCard } from '../../lib/articleCards'
 import { workspacePath, type WeChatAccount } from '../../lib/model'
-import { uploadContentFile, uploadDraftAsset, wechatImage } from '../../lib/officialContent'
+import { safeExternalURL, uploadContentFile, uploadDraftAsset, wechatImage } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
+import { MiniProgramFallback } from '../MiniProgramFallback'
 import { putCard } from './ArticleCardNode'
 import { useObjectURL } from './CoverCrop'
 
@@ -71,6 +72,8 @@ export function CardDialog({ editor, workspaceID, profile, path, platform, onClo
     } else {
       if (!validAppID(next.appid ?? '')) return fail('小程序 AppID', '请填写以 wx 开头的 18 位 AppID。')
       if (!validPage(next.path ?? '')) return fail('页面路径', '请填写小程序内的页面路径，可携带查询参数。')
+      next.href = card.kind === 'mini' ? undefined : card.href?.trim()
+      if (next.href && !safeExternalURL(next.href)) return fail('备用网页', '请输入有效的 HTTP(S) 网页链接。')
       if (card.kind === 'mini' && (!next.title || Array.from(next.title).length > 35)) return fail('卡片标题', '请填写不超过 35 个字的标题。')
       if (card.kind === 'compact') {
         next.signature = card.signature?.trim()
@@ -107,7 +110,7 @@ export function CardDialog({ editor, workspaceID, profile, path, platform, onClo
           <Button type="link" size="small" onClick={() => {
             setManual(!manual)
             update({ appid: '', name: '', avatar: undefined, signature: undefined, biz: '', alias: undefined,
-              verified: undefined, service: undefined, href: undefined, from: undefined, banned: undefined })
+              verified: undefined, service: undefined, from: undefined, banned: undefined })
           }}>{manual ? '从工作空间选择' : '手动填写'}</Button></div>
         {manual ? <>
           <label>账号名称<Input aria-label="账号名称" value={card.name} onChange={e => update({ name: e.target.value })} /></label>
@@ -128,6 +131,7 @@ export function CardDialog({ editor, workspaceID, profile, path, platform, onClo
           <label>页面路径<Input aria-label="页面路径" placeholder="pages/index/index" value={card.path} onChange={e => update({ path: e.target.value })} /></label>
           <div>展示形式<Segmented block options={[{ label: '卡片', value: 'mini' }, { label: '小卡片', value: 'compact' }, { label: '图片', value: 'image' }, { label: '文字', value: 'text' }]}
             value={card.kind} onChange={value => update({ kind: value as ArticleCard['kind'] })} /></div>
+          {card.kind !== 'mini' && <MiniProgramFallback value={card.href} onChange={href => update({ href })} />}
           {card.kind === 'compact' && <label>小程序简介
             <Input.TextArea aria-label="小程序简介" rows={3} placeholder="用一段话介绍小程序" value={card.signature} onChange={e => update({ signature: e.target.value })} /></label>}
           {(card.kind === 'mini' || card.kind === 'text') && <label>{card.kind === 'mini' ? '卡片标题' : '链接文字'}

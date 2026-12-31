@@ -8,6 +8,7 @@ import { workspacePath, type WeChatAccount } from '../../lib/model'
 import { changeAction, type MenuButton } from '../../lib/officialMenu'
 import { contentPath, contentQuery, type ContentItem } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
+import { MiniProgramFallback } from '../MiniProgramFallback'
 import { ContentList, useContentList } from '../officialContent/ContentList'
 import './menu.css'
 
@@ -72,14 +73,16 @@ export function ActionFields({ item, update, readOnly, tenant, appid }: {
         </label>)}
       </div>)}
     </div>
-    {mini && <>
+    {mini ? <>
       <div className="om-label">小程序 AppID</div>
       <div data-field="appid"><AutoComplete aria-label="小程序 AppID" disabled={readOnly} value={item.appid ?? ''} options={options}
         placeholder="选择已授权小程序或手填 AppID" onChange={appid => update({ ...item, appid })} /></div>
       {accounts.status === 'error' && <small>小程序列表加载失败，可手填 AppID。</small>}
       {field('pagepath', '页面路径')}
-    </>}
-    {mini || item.type === 'view' ? field('url', mini ? '备用网页' : '网页链接') :
+      <div data-field="url" style={{ marginTop: 10 }}>
+        <MiniProgramFallback value={item.url} readOnly={readOnly} onChange={url => update({ ...item, url })} />
+      </div>
+    </> : item.type === 'view' ? field('url', '网页链接') :
       item.type === 'media_id' ? field('media_id', '永久素材 ID') :
       item.type === 'article_id' || item.type === 'article_view_limited' ? field('article_id', '已发布图文 ID') :
       item.type ? field('key', '事件 Key') : null}
