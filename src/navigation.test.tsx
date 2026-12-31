@@ -53,13 +53,21 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间重新核验', async () => {
-  const context = vi.mocked(oaAPI).mockResolvedValue(operator)
+const emptyOverview = { topics: [], plans: [], drafts: [], jobs: [] }
+
+it('同账号从运营首页和侧栏切换栏目只核验一次，跨账号和空间重新核验', async () => {
+  const context = vi.mocked(oaAPI).mockImplementation(async (_, path) => path === '/context' ? operator : emptyOverview)
+  const sessions = () => context.mock.calls.filter(([, path]) => path === '/context')
   const router = await open(base)
   const host = document.createElement('div')
   const root = createRoot(host)
   try {
     await act(async () => root.render(<RouterProvider router={router} />))
+    expect(host.textContent).toContain('待处理')
+    expect(host.textContent).toContain('今日排期')
+    expect(host.textContent).not.toContain('账号概览')
+    expect(host.querySelectorAll('main')).toHaveLength(1)
+    expect(host.querySelectorAll('header.top-bar')).toHaveLength(1)
     const sidebar = host.querySelector('#sidebar')
     expect(sidebar?.querySelector('.brand')?.textContent).toBe('微信工作台')
     const header = host.querySelector('header')!
@@ -73,7 +81,7 @@ it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间�
     await act(async () => header.querySelector('.account-switch img')!.dispatchEvent(new Event('error')))
     expect(header.querySelector('.account-switch img')).toBeNull()
     await act(async () => {
-      host.querySelector<HTMLAnchorElement>('main a[href$="/content/drafts"]')!.click()
+      host.querySelector<HTMLAnchorElement>('#sidebar a[href$="/content/drafts"]')!.click()
       await vi.waitFor(() => expect(router.state.location.pathname).toBe(base + '/content/drafts'))
     })
     expect(host.querySelector('h1')?.textContent).toBe('平台草稿')
@@ -97,17 +105,20 @@ it('同账号从概览和侧栏切换栏目只核验一次，跨账号和空间�
     await act(async () => router.navigate(base + '/editor'))
     expect(host.querySelector('#sidebar')).toBeNull()
     expect(host.querySelector('h1')?.textContent).toBe('图文编辑器')
-    expect(context).toHaveBeenCalledTimes(1)
-    context.mockResolvedValue({ ...operator, accounts: [{ appid: 'wx_b', name: '账号乙', type: '服务号' }] })
+    expect(sessions()).toHaveLength(1)
+    context.mockImplementation(async (_, path) => path === '/context' ? { ...operator, accounts: [{ appid: 'wx_b', name: '账号乙', type: '服务号' }] } : emptyOverview)
     await act(async () => router.navigate('/tenants/10/authorizers/wx_b'))
-    expect(context).toHaveBeenCalledTimes(2)
+    expect(sessions()).toHaveLength(2)
     expect(host.textContent).not.toContain('账号甲')
     expect(host.querySelector('header')?.textContent).toContain('wx_b')
     expect(host.querySelector('header')?.textContent).not.toContain('wx_a')
     await act(async () => router.navigate('/tenants/11/authorizers/wx_b'))
-    expect(context).toHaveBeenCalledTimes(3)
-    expect(context).toHaveBeenLastCalledWith(expect.objectContaining({ tid: '11', appid: 'wx_b' }), '/context', expect.anything())
-    context.mockRejectedValueOnce(new ApiError('权限已撤销', 403))
+    expect(sessions()).toHaveLength(3)
+    expect(sessions().at(-1)?.[0]).toMatchObject({ tid: '11', appid: 'wx_b' })
+    context.mockImplementation(async (_, path) => {
+      if (path === '/context') throw new ApiError('权限已撤销', 403)
+      return emptyOverview
+    })
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     expect(host.textContent).toContain('权限已撤销')
     expect(host.textContent).not.toContain('账号乙')
@@ -197,14 +208,14 @@ it('恢复焦点撤销粉丝权限时，当前内容与侧栏同步收起', asyn
 })
 
 it.each([
-  ['无群发设置权限时进入目标账号概览', false, '/tenants/10/authorizers/wx_b', '账号概览'],
+  ['无群发设置权限时进入目标号运营首页', false, '/tenants/10/authorizers/wx_b', '运营首页'],
   ['目标账号不可用时留在原页', true, base + '/content/settings', '群发设置'],
 ] as const)('切换账号，%s', async (_, denied, expectedPath, title) => {
   const accounts = [...operator.accounts, { appid: 'wx_b', name: '账号乙', type: '服务号' }]
   const current = { ...operator, accounts, permissions: ['oa.content.manage'] }
   const context = vi.mocked(oaAPI).mockResolvedValueOnce(current)
   if (denied) context.mockRejectedValueOnce(new ApiError('目标账号不可用', 403)).mockResolvedValue(current)
-  else context.mockResolvedValue({ ...operator, accounts, permissions: [] })
+  else context.mockImplementation(async (_, path) => path === '/context' ? { ...operator, accounts, permissions: [] } : emptyOverview)
   const router = await open(base + '/content/settings')
   const host = document.createElement('div')
   document.body.append(host)
@@ -216,7 +227,8 @@ it.each([
     const second = document.querySelectorAll<HTMLElement>('.account-option')[1]
     await act(async () => second.click())
     expect(router.state.location.pathname).toBe(expectedPath)
-    expect(host.querySelector('h1')?.textContent).toBe(title)
+    expect(host.querySelector('.workspace-route')?.textContent).toBe(denied ? '内容管理' : title)
+    expect(host.textContent).toContain(denied ? title : '待处理')
     if (denied) expect(host.textContent).toContain('目标账号不可用')
   } finally {
     act(() => root.unmount())
@@ -244,7 +256,7 @@ it('直接打开发布任务，登录交接完成后仍在原子页且移除交�
 })
 
 it('账号菜单提供当前空间的 MCP 令牌入口', async () => {
-  vi.mocked(oaAPI).mockResolvedValue(operator)
+  vi.mocked(oaAPI).mockImplementation(async (_, path) => path === '/context' ? operator : emptyOverview)
   const router = await open(base)
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
@@ -308,4 +320,25 @@ it('空间交接恢复原栏目，零账号可进入，撤权清空', async () =
     await act(async () => root.unmount())
     router.dispose()
   }
+})
+
+it('账号页内可直达选题库和日历，登录恢复后保持栏目和当前账号', async () => {
+  vi.mocked(oaAPI).mockImplementation(async (_, path) => path === '/context' ? operator : emptyOverview)
+  loginPath({ tid: '10', appid: 'wx_a', page: 'overview' }, '?view=topics')
+  const router = await open(base + '?oa_handoff=1')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />))
+    expect(router.state.location.search).toBe('?view=topics')
+    expect(host.textContent).toContain('创作看板')
+    expect(host.querySelector('nav [aria-current]')?.textContent).toBe('选题库')
+    expect(host.querySelector('nav a[href$="/mini-links"]')).not.toBeNull()
+    await act(async () => host.querySelector<HTMLAnchorElement>('nav a[href$="?view=calendar"]')!.click())
+    expect(router.state.location.pathname).toBe(base)
+    expect(host.querySelector('nav [aria-current]')?.textContent).toBe('运营日历')
+    expect(host.textContent).toContain('待排期')
+    await act(async () => router.navigate(-1))
+    expect(host.textContent).toContain('创作看板')
+  } finally { act(() => root.unmount()); router.dispose() }
 })

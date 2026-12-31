@@ -6,7 +6,7 @@ import type { WorkspaceOperator } from '../../lib/api'
 import { contentPath, platformDraftEditorPath, watchContent } from '../../lib/officialContent'
 import { cards, dayFormat, type Card, type Metric, type Overview, type Topic, type Account } from '../../lib/operations'
 import { useRequest } from '../../lib/useRequest'
-import { oaPath, type WorkspaceTarget } from '../../routes'
+import { oaPath, operationsPath, type WorkspaceTarget } from '../../routes'
 import { Loading, RequestError } from '../../ui'
 import { beijingTime } from '../officialContent/publishing'
 import { Board } from './Board'
@@ -58,12 +58,14 @@ export function OperationsWorkspace({
   revision,
   refresh,
   heading,
+  accountId,
 }: {
-  operator: WorkspaceOperator
+  operator: Pick<WorkspaceOperator, 'permissions' | 'accounts'>
+  accountId?: string
   target: WorkspaceTarget
   revision: number
   refresh: () => void
-  heading: ReactNode
+  heading?: ReactNode
 }) {
   const [filter, setFilter] = useState('')
   const [search, setSearch] = useState('')
@@ -137,49 +139,52 @@ export function OperationsWorkspace({
     ) : overview.status === 'error' ? (
       <RequestError error={overview.error} retry={reload} />
     ) : null
+  const controls = (
+    <div className="top-bar-actions">
+      {publish && visible.length > 0 && (
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: visible.map((a) => ({
+              key: a.appid,
+              label: (
+                <a
+                  target="_blank"
+                  rel="noopener"
+                  href={oaPath({ tid, appid: a.appid, page: 'content/wechat-drafts' })}
+                >
+                  <AccountName account={a} />
+                </a>
+              ),
+            })),
+          }}
+        >
+          <Button>微信草稿发布</Button>
+        </Dropdown>
+      )}
+      <Select
+        aria-label="筛选公众号"
+        style={{ width: 178 }}
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: '', label: '全部公众号' },
+          ...accounts.map((a) => ({ value: a.appid, label: <AccountName account={a} /> })),
+        ]}
+      />
+      <Button type="text" icon={<ReloadOutlined />} aria-label="刷新运营数据" onClick={refresh} />
+    </div>
+  )
+  const Container = accountId ? 'section' : 'main'
   return (
     <>
-      <header className="top-bar">
-        {heading}
-        <div className="top-bar-actions">
-          {publish && visible.length > 0 && (
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: visible.map((a) => ({
-                  key: a.appid,
-                  label: (
-                    <a
-                      target="_blank"
-                      rel="noopener"
-                      href={oaPath({ tid, appid: a.appid, page: 'content/wechat-drafts' })}
-                    >
-                      <AccountName account={a} />
-                    </a>
-                  ),
-                })),
-              }}
-            >
-              <Button>微信草稿发布</Button>
-            </Dropdown>
-          )}
-          <Select
-            aria-label="筛选公众号"
-            style={{ width: 178 }}
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: '', label: '全部公众号' },
-              ...accounts.map((a) => ({ value: a.appid, label: <AccountName account={a} /> })),
-            ]}
-          />
-          <Button type="text" icon={<ReloadOutlined />} aria-label="刷新运营数据" onClick={refresh} />
-        </div>
-      </header>
-      <main className="work-main operations">
+      {!accountId && <header className="top-bar">{heading}{controls}</header>}
+      <Container className={accountId ? 'operations' : 'work-main operations'}>
+        {accountId && <div className="op-tools">{controls}</div>}
         {!accounts.length && <p className="op-blank">暂无可访问的公众号</p>}
         {target.page === 'workspace' ? (
           <Home
+            topicsPath={operationsPath({ tid, page: 'workspace/topics' }, accountId)}
             {...view}
             actions={actions}
             panel={panel}
@@ -187,7 +192,7 @@ export function OperationsWorkspace({
             onDay={setDay}
             calendar={() => {
               setDate(day || today)
-              void navigate(oaPath({ tid, page: 'workspace/calendar' }))
+              void navigate(operationsPath({ tid, page: 'workspace/calendar' }, accountId))
             }}
             metrics={stats ? metrics?.filter((m) => !filter || m.appid === filter) ?? [] : undefined}
             statsPanel={statsPanel}
@@ -220,7 +225,7 @@ export function OperationsWorkspace({
             change={setChange}
           />
         )}
-      </main>
+      </Container>
       {card && (
         <Details
           key={card.key}

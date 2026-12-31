@@ -1,9 +1,19 @@
 import { expect, it } from 'vitest'
-import { consolePath, consoleUserPath, oaPath, parseRoute, shouldStartHandoff } from './routes'
+import { consolePath, consoleUserPath, oaPath, operationsPage, operationsPath, parseRoute, shouldStartHandoff } from './routes'
 
 const tid = '9223372036854775807'
 const appid = 'wx_example'
 const base = `/tenants/${tid}/authorizers/${appid}`
+
+it('账号首页只接受选题库、运营日历两个视图，保留独立工作空间旧链接', () => {
+  for (const view of ['topics', 'calendar'] as const) {
+    const target = { tid, page: operationsPage('?view=' + view) }
+    expect(operationsPath(target, appid)).toBe(base + '?view=' + view)
+    expect(operationsPath(target)).toBe('/tenants/' + tid + '/workspace/' + view)
+  }
+  expect(operationsPage('?view=topics&view=calendar')).toBe('workspace')
+  expect(operationsPage('?view=content')).toBe('workspace')
+})
 
 it.each(['overview', 'access-keys', 'docs', 'content/drafts', 'content/wechat-drafts', 'content/records',
   'content/materials', 'content/settings', 'editor', 'menu', 'auto-reply', 'fans', 'analytics'] as const)('独立站匹配 %s 并保留完整空间 ID', page => {

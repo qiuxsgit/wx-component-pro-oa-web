@@ -86,16 +86,7 @@ h2 { font-size: 16px; font-weight: 600; line-height: 24px; }
 .page-heading .subtle { margin-top: 5px; }
 .panel, .table-panel { border: 1px solid var(--line); border-radius: 12px; }
 .panel { padding-inline: 20px; }
-.account-info { display: flex; align-items: center; gap: 12px; padding-block: 16px; overflow-wrap: anywhere; }
-.account-info .avatar { width: 44px; height: 44px; font-size: 20px; border-radius: 10px; }
-.account-info .ant-tag { vertical-align: middle; font-weight: 400; }
-.account-info .subtle { margin-top: 4px; }
-.settings-heading, .docs h2 { margin: 24px 0 12px; }
-.settings-row {
-  display: grid; grid-template-columns: 140px minmax(0,1fr) auto; gap: 12px;
-  align-items: center; min-height: 62px; padding: 10px 0;
-}
-.settings-row + .settings-row { border-top: 1px solid var(--line); }
+.docs h2 { margin: 24px 0 12px; }
 .docs .ant-typography { max-width: 82em; line-height: 1.8; }
 .docs .ant-typography code { white-space: normal; overflow-wrap: anywhere; }
 

@@ -18,6 +18,7 @@ function priority(c: Card, today: string) {
   return 4
 }
 export function Home({
+  topicsPath,
   actions,
   panel,
   accounts,
@@ -31,6 +32,7 @@ export function Home({
   metrics,
   statsPanel,
 }: View & {
+  topicsPath: string
   actions: ReactNode
   panel: ReactNode
   day: string
@@ -62,7 +64,7 @@ export function Home({
           <section className="op-panel">
             <h2>
               待处理 <small>{todo.length}</small>
-              <Link to={oaPath({ ...target, page: 'workspace/topics' })}>查看选题 ›</Link>
+              <Link to={topicsPath}>查看选题 ›</Link>
             </h2>
             {todo.slice(0, 5).map((c) => (
               <button key={c.key} className="op-row" onClick={() => open(c)}>

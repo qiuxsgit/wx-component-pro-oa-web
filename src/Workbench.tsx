@@ -1,14 +1,14 @@
 import {
-  AppstoreOutlined, CalendarOutlined, HomeOutlined, TeamOutlined, BarChartOutlined, ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
+  AppstoreOutlined, CalendarOutlined, HomeOutlined, TeamOutlined, BarChartOutlined, ArrowLeftOutlined, BellOutlined, BookOutlined, DownOutlined, KeyOutlined,
   FileTextOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
 } from '@ant-design/icons'
-import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
+import { Alert, Button, Dropdown, Spin, Typography } from 'antd'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useMatches, useNavigate, useOutletContext, useParams } from 'react-router-dom'
-import { AccountIdentity, Brand, BrandProvider, FollowWeChat, RouteButton, useBrand } from './ui'
+import { AccountIdentity, Brand, BrandProvider, FollowWeChat, useBrand } from './ui'
 import { WorkspaceCredits } from './WorkspaceCredits'
 import { ApiError, oaAPI, type Operator, type WorkspaceOperator } from './lib/api'
-import { consolePath, consoleUserPath, loginPath, resumePath, oaPath, routeTarget, shouldStartHandoff, type Target, type OATarget, type WorkspaceTarget } from './routes'
+import { consolePath, consoleUserPath, loginPath, resumePath, oaPath, operationsPage, operationsPath, routeTarget, shouldStartHandoff, type Target, type OATarget, type WorkspaceTarget } from './routes'
 import { OperationsWorkspace } from './pages/operations/Workspace'
 import { AccessKeys } from './pages/AccessKeys'
 
@@ -33,6 +33,8 @@ export type AccountContext = {
   target: Target
   operator: Operator
   account: Operator['accounts'][number]
+  revision: number
+  refresh: () => void
   switching: boolean
   switchError: string
   onSwitch: (appid: string) => void
@@ -135,7 +137,7 @@ function Workspace({ target }: { target: WorkspaceTarget }) {
 }
 
 function AccountWorkspace({ target }: { target: Target }) {
-  const { result, setRevision, search, navigate } = useOperator<Operator>(target)
+  const { result, revision, setRevision, search, navigate } = useOperator<Operator>(target)
   const [switchError, setSwitchError] = useState('')
   const [switching, setSwitching] = useState(false)
   const switchRequest = useRef<AbortController | null>(null)
@@ -153,7 +155,10 @@ function AccountWorkspace({ target }: { target: Target }) {
       if (controller.signal.aborted) return
       if (!scope.accounts.some(account => account.appid === appid)) throw new ApiError('目标公众号已不可访问。', 403)
       if (!canVisit(scope, next.page, appid)) next.page = 'overview'
-      await navigate(oaPath(next))
+      const to = next.page === 'overview'
+        ? operationsPath({ tid: next.tid, page: operationsPage(search) }, appid)
+        : oaPath(next)
+      await navigate(to)
     } catch (error) {
       if (controller.signal.aborted) return
       if (error instanceof ApiError && error.code === 401) window.location.replace(loginPath(target, search))
@@ -171,6 +176,7 @@ function AccountWorkspace({ target }: { target: Target }) {
   if (!account) return <Entry target={target}><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Entry>
   return <Outlet key={result.operator_id} context={{
     target, operator: result, account, switching, switchError, onSwitch: switchAccount,
+    revision, refresh: () => setRevision(value => value + 1),
   } satisfies AccountContext} />
 }
 
@@ -221,17 +227,16 @@ function Entry({ target, children }: { target?: OATarget; children: ReactNode })
 }
 
 const pages = {
-  'content/drafts': { title: '内容管理', icon: <FileTextOutlined />, description: '编辑图文，管理草稿、素材和发布记录。' },
-  fans: { title: '粉丝管理', icon: <TeamOutlined />, description: '查看关注变化，管理粉丝备注、标签和同步记录。' },
-  analytics: { title: '数据分析', icon: <BarChartOutlined />, description: '查看账号、图文和群发数据。' },
-  'mini-links': { title: '关联小程序', icon: <LinkOutlined />, description: '查看关联状态，发起关联或解除申请。' },
-  menu: { title: '自定义菜单', icon: <MenuOutlined />, description: '编排、预览并发布默认菜单和个性化菜单。' },
-  'auto-reply': { title: '自动回复', icon: <MessageOutlined />, description: '设置关键词和事件回复，测试规则匹配。' },
-  'subscription-notices': { title: '订阅通知', icon: <BellOutlined />, description: '从公共模板库选用通知，向主动订阅的用户测试发送。' },
-  'template-messages': { title: '模板消息', icon: <FileTextOutlined />, description: '按编号添加模板，向关注服务号的用户测试发送。' },
-  overview: { title: '账号概览', icon: <DashboardOutlined /> },
-  'access-keys': { title: '访问密钥', icon: <KeyOutlined />, description: '管理网页授权和 JS-SDK 签名的接入权限。' },
-  docs: { title: '接口文档', icon: <BookOutlined />, description: '查看请求签名规则、接口示例和错误说明。' },
+  'content/drafts': { title: '内容管理', icon: <FileTextOutlined /> },
+  fans: { title: '粉丝管理', icon: <TeamOutlined /> },
+  analytics: { title: '数据分析', icon: <BarChartOutlined /> },
+  'mini-links': { title: '关联小程序', icon: <LinkOutlined /> },
+  menu: { title: '自定义菜单', icon: <MenuOutlined /> },
+  'auto-reply': { title: '自动回复', icon: <MessageOutlined /> },
+  'subscription-notices': { title: '订阅通知', icon: <BellOutlined /> },
+  'template-messages': { title: '模板消息', icon: <FileTextOutlined /> },
+  'access-keys': { title: '访问密钥', icon: <KeyOutlined /> },
+  docs: { title: '接口文档', icon: <BookOutlined /> },
 }
 
 type Section = keyof typeof pages
@@ -245,12 +250,15 @@ export function WorkbenchLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const name = account.name || account.appid
   const denied = target.page === 'access-keys' && !operator.can_manage_keys
-  const selected = denied ? 'overview' : target.page.startsWith('content/') ? 'content/drafts' : target.page as Section
+  const { search } = useLocation()
+  const activeView = target.page === 'overview' || denied ? operationsPage(search) : undefined
+  const selected = target.page.startsWith('content/') ? 'content/drafts' : target.page as Section
+  const title = activeView ? workspacePages.find(([page]) => page === activeView)?.[1] : pages[selected].title
   function navLink(page: Section) {
     if (!canVisit(operator, page, account.appid)) return null
     const to = oaPath({ ...target, page })
     const label = <>{pages[page].icon}{pages[page].title}</>
-    return page === 'content/drafts' || (denied && page === 'overview')
+    return page === 'content/drafts'
       ? <Link key={page} to={to} aria-current={page === selected ? 'page' : undefined}>{label}</Link>
       : <NavLink key={page} to={to} end>{label}</NavLink>
   }
@@ -279,13 +287,15 @@ export function WorkbenchLayout() {
           <Typography.Text copyable={{ text: account.appid, tooltips: ['复制', '已复制'] }}>{account.appid}</Typography.Text>
         </div>
       </div>
-      <RightOutlined className="top-bar-caret" /><span className="workspace-route">{pages[selected].title}</span>
+      <RightOutlined className="top-bar-caret" /><span className="workspace-route">{title}</span>
       <UserActions target={target} operator={operator} />
     </header>
     <aside id="sidebar" hidden={collapsed}>
       <Brand />
       <nav aria-label="公众号导航">
-        {navLink('overview')}
+        {workspacePages.map(([page, label, Icon]) =>
+          <Link key={page} to={operationsPath({ tid: target.tid, page }, account.appid)}
+            aria-current={activeView === page ? 'page' : undefined}><Icon />{label}</Link>)}
         <div className="nav-group-label">公众号运营</div>
         {operationLinks.map(navLink)}
         <div className="nav-group-label">开放接口</div>
@@ -311,28 +321,9 @@ export function KeysPage() {
 }
 
 export function Overview() {
-  const { account, target, operator } = useOutletContext<AccountContext>()
-  function row(page: Exclude<Section, 'overview'>) {
-    if (!canVisit(operator, page, account.appid)) return null
-    return <div className="settings-row" key={page}>
-      <strong>{pages[page].title}</strong><span className="subtle">{pages[page].description}</span>
-      <RouteButton to={oaPath({ ...target, page })}>
-        {page === 'docs' ? '查看文档' : page === 'access-keys' ? '管理密钥' : `进入${pages[page].title}`}
-      </RouteButton>
-    </div>
-  }
-  return <>
-    <div className="page-heading"><h1>账号概览</h1></div>
-    <section className="panel account-info">
-      <AccountAvatar account={account} />
-      <div>
-        <h2>{account.name || account.appid} <Tag>{account.type}</Tag></h2>
-        <div className="subtle">AppID <Typography.Text className="mono" copyable>{account.appid}</Typography.Text></div>
-      </div>
-    </section>
-    <h2 className="settings-heading">公众号运营</h2>
-    <section className="panel">{operationLinks.map(row)}</section>
-    <h2 className="settings-heading">开放接口</h2>
-    <section className="panel">{toolLinks.map(row)}</section>
-  </>
+  const { target, operator, revision, refresh } = useOutletContext<AccountContext>()
+  const { search } = useLocation()
+  const scope = JSON.stringify([operator.operator_id, operator.permissions, operator.accounts.map(a => a.appid)])
+  return <OperationsWorkspace key={scope} target={{ tid: target.tid, page: operationsPage(search) }}
+    operator={operator} accountId={target.appid} revision={revision} refresh={refresh} />
 }

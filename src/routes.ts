@@ -48,6 +48,18 @@ export function oaPath({ tid, appid, page }: OATarget): string {
   return page === 'overview' ? base : `${base}/${page}`
 }
 
+export function operationsPage(search: string): WorkspaceTarget['page'] {
+  const views = new URLSearchParams(search).getAll('view')
+  const view = views.length === 1 ? views[0] : ''
+  return view === 'topics' || view === 'calendar' ? `workspace/${view}` : 'workspace'
+}
+
+export function operationsPath(target: WorkspaceTarget, appid?: string) {
+  if (!appid) return oaPath(target)
+  const base = oaPath({ tid: target.tid, appid, page: 'overview' })
+  return target.page === 'workspace' ? base : base + '?view=' + target.page.split('/')[1]
+}
+
 export function consoleUserPath(target: Target, page: 'profile' | 'tokens' | 'notifications' | 'logout') {
   return consolePath(target) + '&page=' + page
 }
@@ -68,7 +80,10 @@ function businessQuery(page: OATarget['page'], search: string) {
   const params = new URLSearchParams(search)
   const result = new URLSearchParams()
   const unique = (key: string) => params.getAll(key).length === 1 ? params.get(key) : null
-  if (page === 'content/records') {
+  if (page === 'overview') {
+    const view = unique('view')
+    if (view === 'topics' || view === 'calendar') result.set('view', view)
+  } else if (page === 'content/records') {
     const job = unique('job')
     if (job && positiveID(job)) result.set('job', job)
   } else if (page === 'editor') {
