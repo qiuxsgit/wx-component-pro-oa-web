@@ -47,6 +47,7 @@ export const routes: RouteObject[] = [{
                 page('fans', async () => (await operations()).FansPage),
                 page('analytics', async () => (await operations()).AnalyticsPage),
                 page('menu', async () => (await operations()).MenuPage),
+                page('mini-links', async () => (await operations()).MiniLinksPage),
                 page('auto-reply', async () => (await operations()).ReplyPage),
                 page('subscription-notices', async () => (await operations()).SubscriptionPage),
                 page('template-messages', async () => (await operations()).TemplatePage),

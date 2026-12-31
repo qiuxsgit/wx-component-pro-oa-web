@@ -1,6 +1,6 @@
 import {
   AppstoreOutlined, CalendarOutlined, HomeOutlined, TeamOutlined, BarChartOutlined, ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
-  FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
+  FileTextOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
@@ -224,6 +224,7 @@ const pages = {
   'content/drafts': { title: '内容管理', icon: <FileTextOutlined />, description: '编辑图文，管理草稿、素材和发布记录。' },
   fans: { title: '粉丝管理', icon: <TeamOutlined />, description: '查看关注变化，管理粉丝备注、标签和同步记录。' },
   analytics: { title: '数据分析', icon: <BarChartOutlined />, description: '查看账号、图文和群发数据。' },
+  'mini-links': { title: '关联小程序', icon: <LinkOutlined />, description: '查看关联状态，发起关联或解除申请。' },
   menu: { title: '自定义菜单', icon: <MenuOutlined />, description: '编排、预览并发布默认菜单和个性化菜单。' },
   'auto-reply': { title: '自动回复', icon: <MessageOutlined />, description: '设置关键词和事件回复，测试规则匹配。' },
   'subscription-notices': { title: '订阅通知', icon: <BellOutlined />, description: '从公共模板库选用通知，向主动订阅的用户测试发送。' },
@@ -234,7 +235,7 @@ const pages = {
 }
 
 type Section = keyof typeof pages
-const operationLinks = ['content/drafts', 'fans', 'analytics', 'menu', 'auto-reply', 'subscription-notices', 'template-messages'] as const
+const operationLinks = ['content/drafts', 'fans', 'analytics', 'menu', 'mini-links', 'auto-reply', 'subscription-notices', 'template-messages'] as const
 const toolLinks = ['access-keys', 'docs'] as const
 
 export function WorkbenchLayout() {

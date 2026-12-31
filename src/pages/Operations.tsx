@@ -13,6 +13,7 @@ const Notifications = lazy(() => import('./Notifications').then(m => ({ default:
 const Fans = lazy(() => import('./Fans').then(m => ({ default: m.Fans })))
 const Analytics = lazy(() => import('./Analytics').then(m => ({ default: m.Analytics })))
 const Editor = lazy(() => import('./officialContent/DraftEditor').then(m => ({ default: m.OfficialDraftEditor })))
+const MiniLinks = lazy(() => import('./miniLinks/MiniLinks').then(m => ({ default: m.MiniLinks })))
 const Menu = lazy(() => import('./officialMenu/MenuPage').then(m => ({ default: m.MenuPage })))
 const AutoReply = lazy(() => import('./AutoReply').then(m => ({ default: m.AutoReply })))
 
@@ -59,6 +60,10 @@ export function AnalyticsPage() {
   const props = useOutletContext<OperationContext>()
   return props.workspace.permissions.includes('oa.analytics.view')
     ? <Analytics {...props} /> : <Alert type="warning" showIcon title="当前成员无权访问此栏目。" />
+}
+
+export function MiniLinksPage() {
+  return <MiniLinks {...useOutletContext<OperationContext>()} />
 }
 
 export function MenuPage() {
