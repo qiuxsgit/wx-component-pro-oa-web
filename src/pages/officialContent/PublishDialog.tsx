@@ -1,6 +1,6 @@
 import { MobileOutlined } from '@ant-design/icons'
 import { Alert, Avatar, Button, Modal, Popconfirm, Radio, Space } from 'antd'
-import { useState } from 'react'
+import { useReducer, useState } from 'react'
 import { api, ApiError, errorText, type ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
 import { notifyContent, previewCover, type Draft, type PublishJob } from '../../lib/officialContent'
@@ -59,6 +59,7 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
     } finally { setBusy(false) }
   }
 
+  const [, refreshSchedule] = useReducer((tick: number) => tick + 1, 0)
   const nextDisabled = disabled || (scheduled && !scheduleValue(time))
   function review() {
     setError('')
@@ -119,7 +120,7 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
               <Radio.Group value={scheduled} onChange={event => { setScheduled(event.target.value); setError('') }}>
                 <Radio value={false}>立即执行</Radio><Radio value={true}>定时执行</Radio>
               </Radio.Group>
-              {scheduled && <Schedule value={time} onChange={value => { setTime(value); setError('') }} />}
+              {scheduled && <Schedule value={time} onTick={refreshSchedule} onChange={value => { setTime(value); setError('') }} />}
               {error && <Alert showIcon type="error" title={error} />}
             </div>
             {mass && <>

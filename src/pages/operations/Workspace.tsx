@@ -93,7 +93,12 @@ export function OperationsWorkspace({
     return () => subscriptions.forEach((unsubscribe) => unsubscribe())
   }, [accounts, tid, reload])
   const [performance, retry] = useRequest<Metric[]>(stats ? '/performance' : null, scope)
-  const metrics = performance.status === 'success' ? performance.data : []
+  const metrics = stats && performance.status === 'success' ? performance.data : undefined
+  const statsPanel = !stats ? null : performance.status === 'loading' ? (
+    <Loading />
+  ) : performance.status === 'error' ? (
+    <RequestError error={performance.error} retry={retry} />
+  ) : null
   const all = overview.status === 'success' ? cards(overview.data) : []
   const visible = accounts.filter((a) => !filter || a.appid === filter)
   const items = all.filter((c) => !filter || c.appid === filter)
@@ -184,27 +189,24 @@ export function OperationsWorkspace({
               setDate(day || today)
               void navigate(oaPath({ tid, page: 'workspace/calendar' }))
             }}
-            metrics={stats ? metrics.filter((m) => !filter || m.appid === filter) : undefined}
-            statsPanel={
-              performance.status === 'loading' ? (
-                <Loading />
-              ) : performance.status === 'error' ? (
-                <RequestError error={performance.error} retry={retry} />
-              ) : null
-            }
+            metrics={stats ? metrics?.filter((m) => !filter || m.appid === filter) ?? [] : undefined}
+            statsPanel={statsPanel}
           />
         ) : target.page === 'workspace/topics' ? (
-          <Board
-            {...view}
-            actions={actions}
-            search={search}
-            onSearch={setSearch}
-            progress={progress}
-            onProgress={setProgress}
-            panel={panel}
-            metrics={stats ? metrics : undefined}
-            change={setChange}
-          />
+          <>
+            {statsPanel}
+            <Board
+              {...view}
+              actions={actions}
+              search={search}
+              onSearch={setSearch}
+              progress={progress}
+              onProgress={setProgress}
+              panel={panel}
+              metrics={metrics}
+              change={setChange}
+            />
+          </>
         ) : (
           <Calendar
             {...view}
@@ -229,7 +231,8 @@ export function OperationsWorkspace({
           card={card}
           close={closeDetails}
           change={setChange}
-          metrics={stats ? metrics : undefined}
+          metrics={metrics}
+          statsPanel={statsPanel}
           manage={(topic: Topic) => setForm({ topic })}
         />
       )}

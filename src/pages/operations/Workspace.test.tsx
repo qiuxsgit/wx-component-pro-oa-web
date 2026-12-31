@@ -295,3 +295,51 @@ it('编辑器创建任务后刷新当前工作空间卡片', async () => {
     expect(host.querySelector('[data-stage="已定时"] button.op-ticket')?.textContent).toContain('路线')
   })
 })
+
+it('历史微信版本发布成功，较新版原稿保留计划和继续写入口', async () => {
+  vi.mocked(oaAPI).mockImplementation(async (_, path) => {
+    if (path === '/context') return context
+    if (path === '/overview') return {
+      ...data,
+      drafts: [{ ...data.drafts[0], job_id: undefined, title: '新版', synced: false }],
+      jobs: [{ ...job, status: 'succeeded', title: '历史版本' }],
+    }
+    return { plans: [], links: [] }
+  })
+  vi.mocked(api).mockResolvedValue({ articles: [{ title: '新版' }] })
+  await board(async (host) => {
+    expect(host.querySelector('[data-stage="已完成"]')?.textContent).toContain('历史版本')
+    const card = host.querySelector<HTMLButtonElement>('[data-stage="创作中"] button.op-ticket')!
+    expect(card.textContent).toContain('新版')
+    await act(async () => card.click())
+    expect(document.body.textContent).toContain('计划日 · 2026-12-31')
+    expect(document.body.textContent).toContain('继续写')
+  })
+})
+
+it('看板和完成任务抽屉独立展示统计错误，重试后显示真实零值', async () => {
+  let fail = true
+  vi.mocked(oaAPI).mockImplementation(async (_, path) => {
+    if (path === '/context') return { ...context, permissions: [...context.permissions, 'oa.analytics.view'] }
+    if (path === '/overview') return { ...data, jobs: [{ ...job, status: 'succeeded', msg_data_id: '9' }] }
+    if (path === '/performance') {
+      if (fail) throw new ApiError('统计服务异常', 503)
+      return [{ appid: 'a', msgid: '9_1', read_user: 0 }]
+    }
+    return { plans: [], links: [] }
+  })
+  vi.mocked(api).mockResolvedValue({ articles: [{ title: '路线' }] })
+  await board(async (host) => {
+    expect(host.textContent).toContain('统计服务异常')
+    expect(host.textContent).not.toContain('阅读 待更新')
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-stage="已完成"] button.op-ticket')!.click())
+    const detail = document.querySelector('.op-detail')!
+    expect(detail.textContent).toContain('统计服务异常')
+    fail = false
+    const retry = [...detail.querySelectorAll('button')].find((b) => b.textContent?.replaceAll(' ', '') === '重试')!
+    await act(async () => retry.click())
+    expect(detail.textContent).toContain('阅读 0')
+    expect(host.textContent).toContain('阅读 0')
+    expect(host.textContent).not.toContain('统计服务异常')
+  })
+})

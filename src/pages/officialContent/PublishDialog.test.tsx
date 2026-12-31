@@ -106,3 +106,21 @@ it('超期计划日不直接提交，确认时错过下一档后保留受众重�
     mode: 'mass', audience: { kind: 'openids', openids: ids }, allow_reprint: false,
   } })
 })
+
+it('选中档位到期时同步禁用下一步', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2027-01-31T20:04:59+08:00'))
+    await act(async () => root.render(<PublishDialog path={path} planDate="2027-01-31" draft={{ ...draft, platform_changed: false }}
+      account={{ appid: 'wx', account_type: 1, nick_name: '订阅号', head_img: '', auth_status: 1 }}
+      access={{ canManage: false, canPublish: true, canMass: false, canDelete: false, canSelect: false, service: false, canPreview: false }}
+      onClose={vi.fn()} reload={vi.fn()} showRecords={vi.fn()} />))
+    await click('下一档20:05')
+    const next = () => [...document.querySelectorAll('button')].find(b => b.textContent === '下一步，确认发布')!
+    expect(next().disabled).toBe(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(next().disabled).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})

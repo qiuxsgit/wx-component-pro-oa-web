@@ -1,5 +1,5 @@
 import { Alert, Button, Drawer, Space } from 'antd'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { errorText, oaAPI } from '../../lib/api'
 import {
@@ -31,6 +31,7 @@ export function Details({
   change,
   revision,
   metrics,
+  statsPanel,
 }: View & {
   card: Card
   close: () => void
@@ -38,6 +39,7 @@ export function Details({
   change: (v: Change) => void
   revision: number
   metrics?: Metric[]
+  statsPanel: ReactNode
 }) {
   const { topic, draft, job, appid, plan } = card
   const { tid } = target
@@ -157,6 +159,7 @@ export function Details({
                 )
               })
             )}
+            {job?.status === 'succeeded' && statsPanel}
             {metrics && job?.status === 'succeeded' && (
               <Button type="link" href={oaPath({ tid, appid, page: 'analytics' })} target="_blank" rel="noopener">
                 查看图文分析

@@ -6,12 +6,15 @@ import { beijingTime, scheduleFields, scheduleValue, scheduleWindow, twoDigits, 
 const hours = Array.from({ length: 24 }, (_, i) => i)
 const minutes = Array.from({ length: 12 }, (_, i) => i * 5)
 
-export function Schedule({ value, onChange }: { value: ScheduleFields; onChange: (value: ScheduleFields) => void }) {
+export function Schedule({ value, onChange, onTick }: { onTick?: () => void; value: ScheduleFields; onChange: (value: ScheduleFields) => void }) {
   const [now, setNow] = useState(() => beijingTime())
   useEffect(() => {
-    const timer = setTimeout(() => setNow(beijingTime()), 300_000 - Date.now() % 300_000)
+    const timer = setTimeout(() => {
+      setNow(beijingTime())
+      onTick?.()
+    }, 300_000 - Date.now() % 300_000)
     return () => clearTimeout(timer)
-  }, [now])
+  }, [now, onTick])
   const { date, hour, minute } = value
   const { first, last, allows } = scheduleWindow(now)
   const today = now.startOf('day')
