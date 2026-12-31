@@ -21,6 +21,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 const click = async (label: string) => {
   const button = Array.from(document.querySelectorAll('button')).find(node => node.textContent?.replaceAll(' ', '') === label)
@@ -76,4 +77,32 @@ it('全量人数尚未同步时明确说明面向全部粉丝', async () => {
     onClose={vi.fn()} reload={vi.fn()} showRecords={vi.fn()} />))
   await act(async () => new Promise(resolve => setTimeout(resolve, 300)))
   expect(document.body.textContent).toContain('仍将面向全部粉丝')
+})
+
+it('超期计划日不直接提交，确认时错过下一档后保留受众重新选时', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-31T20:02:00+08:00'))
+  const ids = ['wx1', 'wx2']
+  vi.mocked(api).mockImplementation(async url => url.endsWith('mass-settings') ? { speed: 3 } :
+    url.endsWith('publish-audience') ? { count: 2, batches: 1 } : { id: '123' })
+  await act(async () => root.render(<PublishDialog path={path} planDate="2027-03-01" draft={{ ...draft, platform_changed: false }}
+    account={{ appid: 'wx', account_type: 1, nick_name: '服务号', head_img: '', auth_status: 1 }}
+    access={{ canManage: false, canPublish: true, canMass: true, canDelete: false, canSelect: true, service: true, canPreview: false }}
+    initialIDs={ids} onClose={vi.fn()} reload={vi.fn()} showRecords={vi.fn()} />))
+  await act(async () => new Promise(resolve => setTimeout(resolve, 300)))
+  await click('今晚20:00')
+  await click('下一步，确认群发')
+  expect(document.body.textContent).toContain('最晚可选 2027-02-28 20:00')
+  await click('下一档20:05')
+  await click('下一步，确认群发')
+  clock.mockReturnValue(Date.parse('2027-01-31T20:05:00+08:00'))
+  await click('确认定时群发')
+  expect(vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/publish-jobs'))).toBe(false)
+  expect(document.body.textContent).toContain('已选 2 位粉丝')
+  await click('明早09:00')
+  await click('下一步，确认群发')
+  await click('确认定时群发')
+  expect(api).toHaveBeenCalledWith(path + '/publish-jobs', { method: 'POST', body: {
+    media_id: 'wechat', revision: 'rev', scheduled_at: '2027-02-01T09:00:00+08:00',
+    mode: 'mass', audience: { kind: 'openids', openids: ids }, allow_reprint: false,
+  } })
 })

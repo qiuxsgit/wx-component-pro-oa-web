@@ -4,7 +4,7 @@ import { api, ApiError, type ApiPath } from '../../lib/api'
 import type { ContentItem, PublishJob } from '../../lib/officialContent'
 import { ConfirmAction } from './ContentActions'
 import { Schedule } from './Schedule'
-import { actionLabels, actionOptions, beijingTime, taskBody, type PublishAccess, type TaskAction } from './publishing'
+import { actionLabels, actionOptions, scheduleFields, taskBody, type PublishAccess, type TaskAction } from './publishing'
 
 export const activeJob = (job: PublishJob) => ['pending', 'submitting', 'processing'].includes(job.status)
 export const canManageJob = (job: PublishJob, access: PublishAccess) => job.mode === 'mass' ? access.canMass : access.canPublish
@@ -31,7 +31,7 @@ export function TaskButtons({ path, job, access, reload, detail }: {
 function TaskDialog({ path, job, action, version, onClose, reload }: {
   path: ApiPath; job: PublishJob; action: TaskAction; version: number; onClose: () => void; reload: () => void
 }) {
-  const [time, setTime] = useState(() => job.scheduled_at ? beijingTime(job.scheduled_at) : beijingTime().add(30, 'minute'))
+  const [time, setTime] = useState(() => job.scheduled_at ? scheduleFields(job.scheduled_at) : { date: '' })
   const next = job.batches?.find(b => b.status !== 'succeeded')
   const descriptions = {
     reschedule: '修改定时时间',
@@ -44,7 +44,7 @@ function TaskDialog({ path, job, action, version, onClose, reload }: {
     okText={action === 'reschedule' ? '保存时间' : actionLabels[action]} danger={action === 'cancel' || action === 'stop'}
     onClose={onClose} run={async () => {
       const body = taskBody(action, version, time)
-      if (!body) throw new ApiError('请选择未来的时间。', 400)
+      if (!body) throw new ApiError('请重新选择未来一个月内的五分钟整档。', 400)
       await api(`${jobPath(path, job.id)}/action`, { method: 'POST', body })
       reload()
     }}>

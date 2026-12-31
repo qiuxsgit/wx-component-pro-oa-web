@@ -1,4 +1,5 @@
 import dayjs, { type Dayjs } from 'dayjs'
+import utc from 'dayjs/plugin/utc'
 import type { FanTag } from '../../lib/fans'
 import type { WorkspaceDetail } from '../../lib/model'
 import type { Capabilities, PublishJob } from '../../lib/officialContent'
@@ -53,11 +54,52 @@ export function audienceFromTags(tags: FanTag[], include: string[], exclude: str
   return { kind: 'filter', include, exclude, match_all }
 }
 
-// DatePicker uses local wall time. Keep its fields on Beijing time and submit an explicit offset.
+dayjs.extend(utc)
+
 export function beijingTime(value: string | number = Date.now()) {
-  return dayjs(new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 16))
+  // Keep Beijing wall-clock fields in UTC mode so browser DST cannot skip an hour.
+  return dayjs.utc(value).add(8, 'hour')
 }
-export const scheduleValue = (time: Dayjs) => time.format('YYYY-MM-DDTHH:mm') + ':00+08:00'
+
+export interface ScheduleFields { date: string; hour?: number; minute?: number }
+
+export function scheduleFields(value: Dayjs | string): ScheduleFields {
+  const time = typeof value === 'string' ? beijingTime(value) : value
+  // A persisted Go timestamp can contain fractions smaller than a JS millisecond.
+  const fractional = typeof value === 'string' ? /\.\d*[1-9]/.test(value) : time.millisecond()
+  return {
+    date: time.format('YYYY-MM-DD'), hour: time.hour(),
+    minute: time.minute() % 5 || time.second() || fractional ? undefined : time.minute(),
+  }
+}
+
+export function scheduleWindow(now = beijingTime()) {
+  const floor = now.startOf('minute').subtract(now.minute() % 5, 'minute')
+  const first = floor.add(5, 'minute')
+  const last = floor.add(1, 'month')
+  const start = first.format('YYYY-MM-DD HH:mm')
+  const end = last.format('YYYY-MM-DD HH:mm')
+  function allows(date: string, hour?: number, minute?: number) {
+    const key = scheduleText({ date, hour, minute })
+    return key >= start.slice(0, key.length) && key <= end.slice(0, key.length)
+  }
+  return { first, last, allows }
+}
+
+export const twoDigits = (value: number) => String(value).padStart(2, '0')
+
+export function scheduleText({ date, hour, minute }: ScheduleFields) {
+  if (hour == null) return date
+  return date + ' ' + twoDigits(hour) + (minute == null ? '' : ':' + twoDigits(minute))
+}
+
+export function scheduleValue({ date, hour, minute }: ScheduleFields, now = Date.now()) {
+  if (hour == null || minute == null || minute % 5 !== 0) return
+  const stamp = scheduleText({ date, hour, minute }).replace(' ', 'T') + ':00+08:00'
+  if (beijingTime(stamp).format('YYYY-MM-DDTHH:mm:ss') + '+08:00' !== stamp) return
+  if (scheduleWindow(beijingTime(now)).allows(date, hour, minute)) return stamp
+}
+
 export const timeText = (value?: string) => value ? beijingTime(value).format('YYYY-MM-DD HH:mm') : '—'
 
 export const actionLabels = { reschedule: '改期', run: '立即执行', cancel: '取消定时', resume: '继续发送', stop: '终止任务' }
@@ -68,9 +110,10 @@ export function actionOptions(status: PublishJob['status']): TaskAction[] {
   return []
 }
 
-export function taskBody(action: TaskAction, version: number, time?: Dayjs, now = Date.now()) {
+export function taskBody(action: TaskAction, version: number, time?: ScheduleFields, now = Date.now()) {
   if (action !== 'reschedule') return { action, version }
-  if (time && Date.parse(scheduleValue(time)) > now) return { action, version, scheduled_at: scheduleValue(time) }
+  const scheduled_at = time && scheduleValue(time, now)
+  if (scheduled_at) return { action, version, scheduled_at }
 }
 
 export const batchProgress = (job: PublishJob) => {

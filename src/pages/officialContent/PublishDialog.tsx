@@ -1,7 +1,7 @@
 import { MobileOutlined } from '@ant-design/icons'
 import { Alert, Avatar, Button, Modal, Popconfirm, Radio, Space } from 'antd'
 import { useState } from 'react'
-import { api, errorText, type ApiPath } from '../../lib/api'
+import { api, ApiError, errorText, type ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
 import { notifyContent, previewCover, type Draft, type PublishJob } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
@@ -10,7 +10,7 @@ import { ArticleDetail } from './ArticleDetail'
 import { useAudience } from './AudiencePicker'
 import { MassSettings, PhonePreview, ReprintPolicy } from './MassSettings'
 import { Schedule } from './Schedule'
-import { beijingTime, reprintText, scheduleValue, speedText, type MassConfig, type PublishAccess } from './publishing'
+import { type ScheduleFields, reprintText, scheduleText, scheduleValue, speedText, type MassConfig, type PublishAccess } from './publishing'
 
 export function PublishDialog({ planDate, onPreview, path, draft, account, access, onClose, showRecords, reload, initialIDs = [], onResolve }: {
   planDate?: string; onPreview?: () => void
@@ -19,7 +19,7 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
 }) {
   const [mass, setMass] = useState(!access.canPublish || initialIDs.length > 0)
   const [scheduled, setScheduled] = useState(!!planDate)
-  const [time, setTime] = useState(() => planDate ? beijingTime(planDate + 'T00:00:00+08:00') : beijingTime().add(30, 'minute'))
+  const [time, setTime] = useState<ScheduleFields>({ date: planDate ?? '' })
   const [policy, setPolicy] = useState<boolean>()
   const [settings, refresh] = useRequest<MassConfig>(access.canMass ? `${path}/mass-settings` : null)
   const [overlay, setOverlay] = useState<'preview' | 'settings' | 'detail'>()
@@ -31,12 +31,13 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
   const target = useAudience(path, mass && access.canMass, access.canSelect, initialIDs)
   const label = mass ? '群发' : '发布'
   const action = '确认' + (scheduled ? '定时' : '立即') + label
-  const disabled = !draft.revision || (scheduled && !time.isAfter(beijingTime(), 'minute')) ||
+  const disabled = !draft.revision ||
     (mass ? !access.canMass || !target.ready || !config : !access.canPublish)
 
   async function submit() {
-    if (scheduled && Date.parse(scheduleValue(time)) <= Date.now()) {
-      setError('计划时间已过，请返回重新选择。')
+    const scheduled_at = scheduled ? scheduleValue(time) : undefined
+    if (scheduled && !scheduled_at) {
+      setConfirm(false)
       return
     }
     setBusy(true)
@@ -44,7 +45,7 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
     try {
       const job = await api<PublishJob>(`${path}/publish-jobs`, { method: 'POST', body: {
         media_id: draft.media_id, revision: draft.revision, mode: mass ? 'mass' : 'publish',
-        ...(scheduled && { scheduled_at: scheduleValue(time) }),
+        scheduled_at,
         ...(mass && { audience: target.audience, allow_reprint: allow }),
         ...(draft.platform_changed && { confirmed_revision: draft.platform_revision }),
       } })
@@ -52,10 +53,18 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
       notifyContent(path, 'wechat-drafts')
       notifyContent(path, 'drafts')
       showRecords(job.id)
-    } catch (cause) { setError(errorText(cause)) } finally { setBusy(false) }
+    } catch (cause) {
+      if (scheduled && cause instanceof ApiError && cause.code === 400) setConfirm(false)
+      setError(errorText(cause))
+    } finally { setBusy(false) }
   }
 
-  const next = <Button type="primary" disabled={disabled} onClick={draft.platform_changed ? undefined : () => setConfirm(true)}>下一步，确认{label}</Button>
+  const nextDisabled = disabled || (scheduled && !scheduleValue(time))
+  function review() {
+    setError('')
+    if (!scheduled || scheduleValue(time)) setConfirm(true)
+  }
+  const next = <Button type="primary" disabled={nextDisabled} onClick={draft.platform_changed ? undefined : review}>下一步，确认{label}</Button>
   const name = account.nick_name || account.appid
   return <>
     <Modal open centered width={940} title={<Space size="large">{confirm ? action : '发布设置'}<small className="subtle">微信草稿 · {draft.articles.length} 篇图文</small></Space>}
@@ -65,9 +74,9 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
           <Button loading={busy} type="primary" disabled={disabled || !!error} onClick={submit}>{action}</Button>
         </> : <>
           <Button onClick={onClose}>取消</Button>
-          {draft.platform_changed ? <Popconfirm title="仍要使用当前微信草稿吗？" placement="topRight"
+          {draft.platform_changed ? <Popconfirm disabled={nextDisabled} title="仍要使用当前微信草稿吗？" placement="topRight"
             description={<div style={{ maxWidth: 280 }}>平台稿有未推送的修改。本次{label}不包含这些修改，平台稿会保留。</div>}
-            cancelText="取消" okText="使用微信草稿继续" onConfirm={() => setConfirm(true)}>{next}</Popconfirm> : next}
+            cancelText="取消" okText="使用微信草稿继续" onConfirm={review}>{next}</Popconfirm> : next}
         </>}
       </Space>}>
       <div className="oa-pub-body">
@@ -92,7 +101,7 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
                 <div><dt>预计人数</dt><dd>{target.summary}</dd></div>
                 <div><dt>转载处理</dt><dd>{reprintText(allow)}</dd></div>
               </>}
-              <div><dt>执行时间</dt><dd>{scheduled ? time.format('YYYY-MM-DD HH:mm') + '（北京时间）' : '立即执行'}</dd></div>
+              <div><dt>执行时间</dt><dd>{scheduled ? scheduleText(time) + '（北京时间）' : '立即执行'}</dd></div>
             </dl>
             <Alert type="info" title={scheduled ? '定时后将锁定微信草稿，到时提交给微信。服务中断时恢复后自动补发。' : '确认后将提交微信处理。'}
               description={mass && target.audience?.kind === 'all' && '如已开启 API 群发保护，管理员需在微信端 30 分钟内确认。'} />
@@ -107,10 +116,11 @@ export function PublishDialog({ planDate, onPreview, path, draft, account, acces
             </div>
             {mass ? target.picker : <Alert type="info" title="发布成功后，可在发布记录中查看每篇文章的公开链接。本次不占用群发次数。" />}
             <div className="oa-pub-stack"><b>执行时间</b>
-              <Radio.Group value={scheduled} onChange={event => setScheduled(event.target.value)}>
+              <Radio.Group value={scheduled} onChange={event => { setScheduled(event.target.value); setError('') }}>
                 <Radio value={false}>立即执行</Radio><Radio value={true}>定时执行</Radio>
               </Radio.Group>
-              {scheduled && <><Schedule value={time} onChange={setTime} /><small className="subtle">定时后锁定微信草稿，取消定时后可修改。时间为提交时间，送达可能更晚。</small></>}
+              {scheduled && <Schedule value={time} onChange={value => { setTime(value); setError('') }} />}
+              {error && <Alert showIcon type="error" title={error} />}
             </div>
             {mass && <>
               {settings.status === 'error' && <RequestError error={settings.error} retry={refresh} />}

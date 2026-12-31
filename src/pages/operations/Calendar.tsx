@@ -7,7 +7,7 @@ import { contentPath } from '../../lib/officialContent'
 import { canMove, dayFormat, mode, monthDays, nextMonth, weekDays, type Card, type Account } from '../../lib/operations'
 import { ConfirmAction } from '../officialContent/ContentActions'
 import { Schedule } from '../officialContent/Schedule'
-import { taskBody } from '../officialContent/publishing'
+import { scheduleFields, taskBody } from '../officialContent/publishing'
 import { AccountName, CardTitle, type View } from './Workspace'
 import { week } from './Home'
 
@@ -29,7 +29,10 @@ export function ChangeDate({
   const { card, cancel } = change
   const { job, plan, appid, draft } = card
   const [date, setDate] = useState(change.date ?? card.date)
-  const [time, setTime] = useState(() => dayjs(date + 'T' + card.time))
+  const [time, setTime] = useState(() => ({
+    ...(job?.scheduled_at && scheduleFields(job.scheduled_at)),
+    date,
+  }))
   const title = job ? (cancel ? '取消定时' : '调整时间') : '安排计划日'
   return (
     <ConfirmAction
@@ -40,9 +43,9 @@ export function ChangeDate({
       run={async () => {
         if (job) {
           const body = taskBody(cancel ? 'cancel' : 'reschedule', job.version, time)
-          if (!body) throw new ApiError('请选择有效的未来时间。', 400)
+          if (!body) throw new ApiError('请重新选择未来一个月内的五分钟整档。', 400)
           await api(`${contentPath(tid, appid)}/publish-jobs/${job.id}/action`, { method: 'POST', body })
-          saved(cancel ? '' : time.format(dayFormat))
+          saved(cancel ? '' : time.date)
         } else {
           if (!date && !plan?.date) throw new ApiError('请选择计划日。', 400)
           await oaAPI({ tid, page: 'workspace' }, '/plans/date', {
