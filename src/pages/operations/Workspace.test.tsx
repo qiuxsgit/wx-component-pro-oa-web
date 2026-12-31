@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { routes } from '../../router'
 import { oaAPI, api, ApiError } from '../../lib/api'
-import { cards, type Overview, type Job } from '../../lib/operations'
+import { canMove, cards, type Overview, type Job } from '../../lib/operations'
 import '../../Workbench'
 
 vi.mock('../../lib/api', async (original) => ({
@@ -82,6 +82,24 @@ it('同题按账号分列，任务覆盖计划，旧稿与私人选题保留一�
 })
 it.each(['unknown', 'partial', 'paused', 'failed'] as const)('%s 不计入成功', (status) => {
   expect(cards({ ...data, jobs: [{ ...job, status }] }).find((x) => x.job)?.stage).toBe('需要处理')
+})
+it.each([undefined, '9'])('失败后重新同步或再定时后取消，当前关联 %s 不被历史任务占用', (current) => {
+  const list = cards({
+    ...data,
+    drafts: [{ ...data.drafts[0], job_id: current }],
+    jobs: [
+      { ...job, status: 'failed', can_control: false },
+      ...(current ? [{ ...job, id: current, status: 'canceled' as const }] : []),
+    ],
+  })
+  const active = list.find((c) => c.draft?.id === '5')!
+  expect(active).toMatchObject({ stage: '创作中', date: '2026-12-31', topic: { id: '1' } })
+  expect(canMove(active)).toBe(true)
+  const history = list.filter((c) => c.job)
+  expect(history).toHaveLength(1)
+  expect(history[0]).toMatchObject({ stage: '需要处理', job: { id: '8' } })
+  expect(history[0].draft).toBeUndefined()
+  expect(history[0].plan).toBeUndefined()
 })
 it('续发批次不进定时月历，取消恢复计划', () => {
   expect(cards({ ...data, jobs: [{ ...job, executed_at: '2027-01-02T00:00:00Z' }] }).find((x) => x.job)?.stage).toBe(

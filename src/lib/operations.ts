@@ -84,8 +84,8 @@ export function cards(data: Overview): Card[] {
   const list: Card[] = []
   for (const job of data.jobs) {
     if (job.status === 'canceled') continue
-    const draft = drafts.get(job.draft_id ?? '')
-    if (draft && draft.job_id && draft.job_id !== job.id) continue
+    const linked = drafts.get(job.draft_id ?? '')
+    const draft = linked?.job_id === job.id ? linked : undefined
     if (draft && occupied.has(draft.id)) continue
     if (draft) occupied.add(draft.id)
     const plan = plans.get(draft?.id)
