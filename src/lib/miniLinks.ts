@@ -21,8 +21,10 @@ export function candidates(accounts: WeChatAccount[]) {
 export function linkState(items: MiniLink[], id: string) {
   const row = items.find(item => item.appid === id)
   const status = row?.status
-  const label = row ? statusLabel(row.status) : items.some(item => !item.appid) ? '待核实' : '未关联'
-  return { label, canLink: !row || status === 3 }
+  const uncertain = !row && items.some(item => !item.appid)
+  const label = row ? statusLabel(row.status) : uncertain ? '待核实' : '未关联'
+  const incomplete = status === 12 || status === 2 || status === 3 || (!row && !uncertain)
+  return { label, canLink: !row || status === 3, incomplete }
 }
 
 export function statusLabel(status: number) {
@@ -73,8 +75,8 @@ export function unlinkedButtons(buttons: MenuButton[], items: MiniLink[]) {
   const issues: { path: MenuPath; name: string; label: string }[] = []
   function check(button: MenuButton, path: MenuPath) {
     if (button.type !== 'miniprogram' || !button.appid) return
-    const { label } = linkState(items, button.appid)
-    if (label !== '已关联' && label !== '待核实') issues.push({ path, name: button.name, label })
+    const { label, incomplete } = linkState(items, button.appid)
+    if (incomplete) issues.push({ path, name: button.name, label })
   }
   buttons.forEach((button, i) => {
     check(button, [i])

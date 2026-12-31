@@ -11,7 +11,7 @@ const flag = (value: number | undefined, yes: string, no: string) => value === 1
 export function MiniLinks({ workspace, account, onReauthorize }: {
   workspace: WorkspaceDetail; account: WeChatAccount; onReauthorize: () => void
 }) {
-  const [target, setTarget] = useState<LinkTarget>()
+  const [target, setTarget] = useState<LinkTarget & { trigger: HTMLElement }>()
   const [filter, setFilter] = useState('全部')
   const manage = workspace.role === 'owner' || workspace.permissions.includes('oa.miniprogram.manage')
   const authorized = account.auth_status === 1
@@ -26,7 +26,7 @@ export function MiniLinks({ workspace, account, onReauthorize }: {
       <Segmented options={filters} value={filter} onChange={setFilter} />
       <Space>
         <Button icon={<ReloadOutlined />} loading={links.loading} onClick={links.refresh}>刷新</Button>
-        {manage && links.items && <Button type="primary" icon={<PlusOutlined />} onClick={() => setTarget({ appid: '' })}>关联小程序</Button>}
+        {manage && links.items && <Button type="primary" icon={<PlusOutlined />} onClick={e => setTarget({ appid: '', trigger: e.currentTarget })}>关联小程序</Button>}
       </Space>
     </Flex>
     {links.message && <Alert showIcon type={links.receipt?.unknown ? 'warning' : 'info'} title={links.message} />}
@@ -48,13 +48,13 @@ export function MiniLinks({ workspace, account, onReauthorize }: {
           { title: '操作', hidden: !manage, render: (_, row) => {
             const { appid, nickname, status } = row
             if (!appid || (status !== 1 && status !== 3)) return '—'
-            if (links.receipt?.id === appid && links.receipt.unlink && status === 1) return '已申请解除'
-            return <Button size="small" type="link" onClick={() => setTarget({ appid, nickname, unlink: status === 1 })}>
+            if (links.receipt?.id === appid && links.receipt.unlink && status === 1) return links.receipt.unknown ? '待核对' : '已申请解除'
+            return <Button size="small" type="link" onClick={e => setTarget({ appid, nickname, unlink: status === 1, trigger: e.currentTarget })}>
               {status === 1 ? '解除关联' : '重新关联'}
             </Button>
           } },
         ]} />}
     {target && manage && links.items && <LinkDialog tenant={workspace.tenant_id} account={account} links={links} target={target}
-      close={() => setTarget(undefined)} />}
+      close={() => { setTarget(undefined); target.trigger.focus() }} />}
   </Flex>
 }

@@ -22,6 +22,8 @@ const render = (permissions = workspace.permissions, appid = 'oa') => act(async 
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const style = window.getComputedStyle
+  vi.stubGlobal('getComputedStyle', (el: Element) => style(el))
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }))
   root = createRoot(body.appendChild(document.createElement('div')))
@@ -133,4 +135,29 @@ it.each([true, false])('发布失败按最新数据定位，查询失败 %s 时�
   editName()
   expect(body.textContent).not.toContain('45064')
   expect(body.querySelector('[aria-label="定位菜单：原名"]')).toBeNull()
+})
+
+it('Esc 关闭关联弹窗后焦点回到入口', async () => {
+  vi.mocked(api).mockResolvedValue({ items: [] })
+  await render()
+  const trigger = button('关联小程序')!
+  trigger.focus()
+  await click('关联小程序')
+  const input = body.querySelector<HTMLInputElement>('input[aria-label="小程序 AppID"]')!
+  input.focus()
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })) })
+  expect(body.querySelector('[role=dialog]')).toBeNull()
+  expect(document.activeElement === trigger).toBe(true)
+})
+
+it('解除请求超时不会误报已申请，查到已关联仍提示核对', async () => {
+  vi.mocked(api).mockImplementation(async (_, options) => {
+    if (options?.method === 'POST') throw new ApiError('结果未知', 502, 50205)
+    return { items: [{ appid: id, nickname: '测试', status: 1 }] }
+  })
+  await render()
+  await click('解除关联')
+  await click('申请解除')
+  expect(body.textContent).toContain('结果未知')
+  expect(body.textContent).not.toContain('已申请解除')
 })
