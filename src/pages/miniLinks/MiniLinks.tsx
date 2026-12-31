@@ -48,13 +48,14 @@ export function MiniLinks({ workspace, account, onReauthorize }: {
           { title: '操作', hidden: !manage, render: (_, row) => {
             const { appid, nickname, status } = row
             if (!appid || (status !== 1 && status !== 3)) return '—'
-            if (links.receipt?.id === appid && links.receipt.unlink && status === 1) return links.receipt.unknown ? '待核对' : '已申请解除'
+            const pending = links.pendingFor(appid)
+            if (pending) return pending.unknown ? '待核对' : pending.unlink ? '已申请解除' : '已申请关联'
             return <Button size="small" type="link" onClick={e => setTarget({ appid, nickname, unlink: status === 1, trigger: e.currentTarget })}>
               {status === 1 ? '解除关联' : '重新关联'}
             </Button>
           } },
         ]} />}
     {target && manage && links.items && <LinkDialog tenant={workspace.tenant_id} account={account} links={links} target={target}
-      close={() => { setTarget(undefined); target.trigger.focus() }} />}
+      close={() => { setTarget(undefined); requestAnimationFrame(() => target.trigger.focus()) }} />}
   </Flex>
 }

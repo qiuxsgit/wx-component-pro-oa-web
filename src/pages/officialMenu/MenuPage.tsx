@@ -109,6 +109,7 @@ export function MenuPage({ workspace, account, onReauthorize }: {
     setBusy(true)
     setMessage('')
     setError('')
+    let rejected = false
     try {
       const result = await api<MenuState>(`${path}/${action}`, { method: 'POST', body })
       if (action === 'save' || action === 'import') {
@@ -119,11 +120,12 @@ export function MenuPage({ workspace, account, onReauthorize }: {
       setMessage(success)
     } catch (e) {
       if (action === 'publish' && draft && e instanceof ApiError && e.subCode === 50204) {
+        rejected = true
         setError({ message: e.message, id: draft.id, version: draft.version })
         links.refresh()
       } else setError(errorText(e))
     } finally {
-      reload()
+      if (!rejected) reload()
       if (action !== 'save' && action !== 'discard') refresh()
       setBusy(false)
     }

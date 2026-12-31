@@ -5,6 +5,7 @@ import type { AccountContext } from '../Workbench'
 import type { NotificationAccount } from '../lib/api'
 import { authorizerPath, workspacePath, type WorkspaceDetail } from '../lib/model'
 import { contentPath } from '../lib/officialContent'
+import { LinkReceipts, useLinkReceipts } from '../lib/miniLinks'
 import { useRequest } from '../lib/useRequest'
 import { consolePath } from '../routes'
 import { Loading, RequestError } from '../ui'
@@ -34,6 +35,7 @@ export function EditorPage() {
 
 export function Operations() {
   const { target, operator } = useOutletContext<AccountContext>()
+  const receipts = useLinkReceipts()
   const { tid, appid } = target
   const [workspace, retryWorkspace] = useRequest<WorkspaceDetail>(workspacePath(tid))
   const [account, retryAccount] = useRequest<NotificationAccount>(authorizerPath(tid, appid))
@@ -47,7 +49,9 @@ export function Operations() {
     account: account.data, path: contentPath(tid, appid),
     onReauthorize: () => window.location.assign(consolePath(target)),
   }
-  return <Suspense fallback={<Loading />}><Outlet context={context} /></Suspense>
+  return <LinkReceipts value={receipts}>
+    <Suspense fallback={<Loading />}><Outlet context={context} /></Suspense>
+  </LinkReceipts>
 }
 
 export function FansPage() {

@@ -1,7 +1,7 @@
 import { Alert, Button, Checkbox, Input, Modal, Select, Space, Typography } from 'antd'
 import { useState } from 'react'
 import { errorText } from '../../lib/api'
-import { candidates, linkState, type LinkTarget, type MiniLinksControl } from '../../lib/miniLinks'
+import { candidates, linkState, miniID, type LinkTarget, type MiniLinksControl } from '../../lib/miniLinks'
 import { workspacePath, type WeChatAccount } from '../../lib/model'
 import { useRequest } from '../../lib/useRequest'
 
@@ -17,7 +17,7 @@ export function LinkDialog({ tenant, account, links, target, close }: {
   const [busy, setBusy] = useState(false)
   const options = accounts.status === 'success' ? candidates(accounts.data.items).map(a => {
     const state = linkState(links.items!, a.appid)
-    return { value: a.appid, label: a.nick_name + ' · ' + a.appid + ' · ' + state.label, disabled: !state.canLink }
+    return { value: a.appid, label: a.nick_name + ' · ' + a.appid + ' · ' + state.label, disabled: !state.canLink || !!links.pendingFor(a.appid) }
   }) : []
   const unlink = target.unlink
   const name = target.nickname || id
@@ -26,7 +26,8 @@ export function LinkDialog({ tenant, account, links, target, close }: {
 
   async function submit() {
     if (busy) return
-    if (!/^wx[a-zA-Z0-9]{16}$/.test(id) || id === account.appid) return setError('请填写正确的小程序 AppID。')
+    if (!miniID.test(id) || id === account.appid) return setError('请填写正确的小程序 AppID。')
+    if (links.pendingFor(id)) return setError('已有申请待核对，请刷新关联状态。')
     const state = linkState(links.items!, id)
     if (!unlink && !state.canLink) return setError('该小程序' + state.label + '，请刷新核对。')
     if (notify && !confirming) return setConfirming(true)

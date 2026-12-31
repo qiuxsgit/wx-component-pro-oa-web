@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { api, ApiError, errorText } from './api'
 import { authorizerPath, type WeChatAccount } from './model'
 import type { MenuButton, MenuPath } from './officialMenu'
@@ -39,17 +39,44 @@ export function statusLabel(status: number) {
 
 export type LinkTarget = { appid: string; nickname?: string; unlink?: boolean }
 
+export const miniID = /^wx[a-zA-Z0-9]{16}$/
+
+type Receipt = { id: string; unlink: boolean; unknown: boolean; before?: number }
+export function useLinkReceipts() {
+  return useState<Receipt[]>([])
+}
+export const LinkReceipts = createContext<ReturnType<typeof useLinkReceipts> | null>(null)
+
 export function useMiniLinks(tid: string, appid: string, enabled: boolean) {
   const path = `${authorizerPath(tid, appid)}/mini-links` as const
   const [result, refresh] = useRequest<{ items: MiniLink[] }>(enabled ? path : null)
-  const [receipt, setReceipt] = useState<{ id: string; unlink: boolean; unknown: boolean }>()
+  const local = useLinkReceipts()
+  const [pending, setPending] = useContext(LinkReceipts) ?? local
+  const [receipt, setReceipt] = useState<Receipt>()
   const items = result.status === 'success' ? result.data.items : undefined
   const current = items?.find(item => item.appid === receipt?.id)
   const removed = items && !current && items.every(item => item.appid)
-  const message = !receipt ? '' : receipt.unknown ? '申请结果未知，请刷新核对关联状态，避免重复提交。'
-    : receipt.unlink ? removed ? '已解除关联。' : '解除申请已提交，等待公众号管理员在微信确认。'
-      : current?.status === 1 ? '小程序已关联。'
-        : '关联申请已提交，' + (current ? statusLabel(current.status) : '等待公众号管理员确认') + '。'
+  // 微信没有单独的解除中状态。回读仍为旧状态时，保留每个目标的回执。
+  useEffect(() => {
+    if (!items) return
+    setPending(previous => {
+      const remaining = previous.filter(entry => {
+        const row = items.find(item => item.appid === entry.id)
+        return row ? row.status === entry.before : !entry.unlink || items.some(item => !item.appid)
+      })
+      return remaining.length === previous.length ? previous : remaining
+    })
+  }, [items, setPending])
+  const pendingFor = (id: string) => pending.find(entry => entry.id === id)
+  let message = ''
+  if (receipt) {
+    if (receipt.unlink && removed) message = '已解除关联。'
+    else if (receipt.unknown && pendingFor(receipt.id)) message = '申请结果未知，请刷新核对关联状态，避免重复提交。'
+    else if (receipt.unlink) message = '解除申请已提交，等待公众号管理员在微信确认。'
+    else if (current?.status === 1) message = '小程序已关联。'
+    else if (current && !pendingFor(receipt.id)) message = statusLabel(current.status)
+    else message = '关联申请已提交，等待公众号管理员确认。'
+  }
 
   async function submit(target: LinkTarget, notify: boolean, show: boolean) {
     const { appid: id, unlink = false } = target
@@ -62,10 +89,12 @@ export function useMiniLinks(tid: string, appid: string, enabled: boolean) {
       if (err instanceof ApiError && err.subCode !== 50205 && (err.subCode || err.code < 500)) throw err
       unknown = true
     }
-    setReceipt({ id, unlink, unknown })
+    const record = { id, unlink, unknown, before: items?.find(item => item.appid === id)?.status }
+    setPending(previous => [...previous, record])
+    setReceipt(record)
     refresh()
   }
-  return { items, refresh, submit, receipt, message, loading: result.status === 'loading',
+  return { items, refresh, submit, receipt, pendingFor, message, loading: result.status === 'loading',
     error: result.status === 'error' ? errorText(result.error) : '' }
 }
 
@@ -74,13 +103,15 @@ export type MiniLinksControl = ReturnType<typeof useMiniLinks>
 export function unlinkedButtons(buttons: MenuButton[], items: MiniLink[]) {
   const issues: { path: MenuPath; name: string; label: string }[] = []
   function check(button: MenuButton, path: MenuPath) {
-    if (button.type !== 'miniprogram' || !button.appid) return
-    const { label, incomplete } = linkState(items, button.appid)
+    const id = button.appid?.trim()
+    if (button.type !== 'miniprogram' || !id || !miniID.test(id)) return
+    const { label, incomplete } = linkState(items, id)
     if (incomplete) issues.push({ path, name: button.name, label })
   }
   buttons.forEach((button, i) => {
     check(button, [i])
     button.sub_button?.forEach((child, j) => check(child, [i, j]))
   })
-  return issues
+  return issues.map(issue => issues.some(other => other !== issue && other.name === issue.name)
+    ? { ...issue, name: issue.name + '（' + issue.path.map(i => i + 1).join('.') + '）' } : issue)
 }

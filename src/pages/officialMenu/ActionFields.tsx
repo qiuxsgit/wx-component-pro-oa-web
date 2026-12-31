@@ -2,7 +2,7 @@ import {
   AppstoreOutlined, CameraOutlined, EnvironmentOutlined, FolderOpenOutlined, LinkOutlined,
   PictureOutlined, QrcodeOutlined, ReadOutlined, ScanOutlined, SelectOutlined, SendOutlined, WechatOutlined,
 } from '@ant-design/icons'
-import { candidates, linkState, type MiniLinksControl } from '../../lib/miniLinks'
+import { candidates, linkState, miniID, type MiniLinksControl } from '../../lib/miniLinks'
 import { LinkDialog } from '../miniLinks/LinkDialog'
 import { AutoComplete, Button, Input, Modal, Segmented } from 'antd'
 import { useId, useState } from 'react'
@@ -51,7 +51,7 @@ export function ActionFields({ item, update, readOnly, tenant, appid, links, acc
   const [picker, setPicker] = useState(false)
   const [trigger, setTrigger] = useState<HTMLElement>()
   const id = item.appid?.trim() ?? ''
-  const state = links?.items && /^wx[a-zA-Z0-9]{16}$/.test(id) ? linkState(links.items, id) : undefined
+  const state = links?.items && miniID.test(id) ? linkState(links.items, id) : undefined
   const mini = item.type === 'miniprogram'
   const [accounts] = useRequest<{ items: WeChatAccount[] }>(mini && !readOnly ? `${workspacePath(tenant)}/authorizers` : null)
   const choices = accounts.status === 'success' ? candidates(accounts.data.items) : []
@@ -89,12 +89,12 @@ export function ActionFields({ item, update, readOnly, tenant, appid, links, acc
       {links && <>
         {links.error && <div role="alert">{links.error}</div>}
         {state && <div className="om-label">
-          <span>{state.label}</span>
-          {canLink && !readOnly && state.canLink && account && <Button type="link" size="small" onClick={e => setTrigger(e.currentTarget)}>发起关联</Button>}
+          <span>{links.pendingFor(id) ? '待核对' : state.label}</span>
+          {canLink && !readOnly && state.canLink && !links.pendingFor(id) && account && <Button type="link" size="small" onClick={e => setTrigger(e.currentTarget)}>发起关联</Button>}
         </div>}
         {links.receipt?.id === id && <div role="status">{links.message}</div>}
         {trigger && account && canLink && !readOnly && links.items && <LinkDialog tenant={tenant} account={account}
-          links={links} target={{ appid: id, nickname: choices.find(a => a.appid === id)?.nick_name }} close={() => { setTrigger(undefined); trigger.focus() }} />}
+          links={links} target={{ appid: id, nickname: choices.find(a => a.appid === id)?.nick_name }} close={() => { setTrigger(undefined); requestAnimationFrame(() => trigger.focus()) }} />}
       </>}
       {field('pagepath', '页面路径')}
       <div data-field="url" style={{ marginTop: 10 }}>

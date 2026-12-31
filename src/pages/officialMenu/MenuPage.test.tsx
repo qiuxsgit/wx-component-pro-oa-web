@@ -95,3 +95,15 @@ it('按路径定位同名和重复引用，缺 AppID 不猜测', () => {
   expect(unlinkedButtons(buttons, [{ status: 1, appid: mini.appid }]).map(x => x.path)).toEqual([[1, 1]])
   expect(unlinkedButtons(buttons, [{ status: 2, appid: mini.appid }])[0].label).toContain('小程序管理员')
 })
+
+it('跳过无效 AppID，关联核对与输入框统一去除首尾空白', () => {
+  const appid = 'wx1234567890123456'
+  const buttons = [' ' + appid + ' ', '无效'].map(input => ({ name: '入口', type: 'miniprogram', appid: input }))
+  expect(unlinkedButtons(buttons, [{ appid, status: 1 }])).toEqual([])
+})
+
+it('同名菜单的定位入口可区分', () => {
+  const mini = { name: '入口', type: 'miniprogram', appid: 'wx1234567890123456' }
+  const issues = unlinkedButtons([{ name: '更多', sub_button: [mini, mini] }], [])
+  expect(issues[0].name).not.toEqual(issues[1].name)
+})
