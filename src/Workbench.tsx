@@ -1,5 +1,5 @@
 import {
-  TeamOutlined, BarChartOutlined, ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
+  AppstoreOutlined, CalendarOutlined, HomeOutlined, TeamOutlined, BarChartOutlined, ArrowLeftOutlined, BellOutlined, BookOutlined, DashboardOutlined, DownOutlined, KeyOutlined,
   FileTextOutlined, MenuOutlined, MessageOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RightOutlined, LogoutOutlined, SafetyOutlined,
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Tag, Typography } from 'antd'
@@ -9,6 +9,7 @@ import { AccountIdentity, Brand, BrandProvider, FollowWeChat, RouteButton, useBr
 import { WorkspaceCredits } from './WorkspaceCredits'
 import { ApiError, oaAPI, type Operator, type WorkspaceOperator } from './lib/api'
 import { consolePath, consoleUserPath, loginPath, resumePath, oaPath, routeTarget, shouldStartHandoff, type Target, type OATarget, type WorkspaceTarget } from './routes'
+import { OperationsWorkspace } from './pages/operations/Workspace'
 import { AccessKeys } from './pages/AccessKeys'
 
 export function Site() {
@@ -84,7 +85,7 @@ function useOperator<T>(target: OATarget) {
     return () => window.removeEventListener('focus', refresh)
   }, [])
 
-  return { result, setRevision, search, navigate }
+  return { result, setRevision, revision, search, navigate }
 }
 
 function OperatorStatus({ target, result }: { target: OATarget; result?: Error }) {
@@ -102,28 +103,34 @@ export function WorkspaceLayout() {
 }
 
 const workspacePages = [
-  ['workspace', '运营首页'], ['workspace/topics', '选题库'], ['workspace/calendar', '运营日历'],
+  ['workspace', '运营首页', HomeOutlined], ['workspace/topics', '选题库', AppstoreOutlined], ['workspace/calendar', '运营日历', CalendarOutlined],
 ] as const
 
 function Workspace({ target }: { target: WorkspaceTarget }) {
-  const { result } = useOperator<WorkspaceOperator>(target)
+  const { result, revision, setRevision } = useOperator<WorkspaceOperator>(target)
+  const [collapsed, setCollapsed] = useState(false)
   if (!result || result instanceof Error) return <OperatorStatus target={target} result={result} />
-  return <div className="workspace-layout">
-    <header className="top-bar">{result.workspace_name}<RightOutlined className="top-bar-caret" />
-      <span className="workspace-route">{workspacePages.find(([page]) => page === target.page)?.[1]}</span>
-    </header>
-    <aside id="sidebar">
+  const scope = JSON.stringify([result.operator_id, result.role, result.permissions, result.accounts.map(a => a.appid)])
+  return <div className={collapsed ? 'workspace-layout collapsed' : 'workspace-layout'}>
+    <aside id="sidebar" hidden={collapsed}>
       <Brand />
-      <nav aria-label="公众号运营">{workspacePages.map(([page, label]) =>
-        <NavLink key={page} end to={oaPath({ tid: target.tid, page })}>{label}</NavLink>)}</nav>
+      <nav aria-label="公众号运营">{workspacePages.map(([page, label, Icon]) =>
+        <NavLink key={page} end to={oaPath({ tid: target.tid, page })}><Icon />{label}</NavLink>)}
+        {result.accounts.length > 0 && <div className="nav-group-label">公众号工作台</div>}
+        {result.accounts.map(account => <Link key={account.appid} target="_blank" rel="noopener"
+          to={oaPath({ tid: target.tid, appid: account.appid, page: 'overview' })}>
+          <AccountAvatar account={account} /><span className="account-name">{account.name || account.appid}</span>
+        </Link>)}
+      </nav>
       <BackLink target={target} />
     </aside>
-    <main className="work-main">
-      {result.accounts.length ? result.accounts.map(account =>
-        <Link key={account.appid} to={oaPath({ tid: target.tid, appid: account.appid, page: 'overview' })}>
-          <AccountAvatar account={account} />{account.name || account.appid}
-        </Link>) : '暂无可访问的公众号'}
-    </main>
+    <OperationsWorkspace key={scope} operator={result} target={target} revision={revision} refresh={() => setRevision(v => v + 1)}
+      heading={<>
+        <Button type="text" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          onClick={() => setCollapsed(!collapsed)} />
+        {result.workspace_name}<RightOutlined className="top-bar-caret" />
+        <span className="workspace-route">{workspacePages.find(([page]) => page === target.page)?.[1]}</span>
+      </>} />
   </div>
 }
 

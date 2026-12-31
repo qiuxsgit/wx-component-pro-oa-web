@@ -1,0 +1,166 @@
+import { Alert, Checkbox, Input, Modal, Radio, type InputRef } from 'antd'
+import { useRef, useState } from 'react'
+import { errorText, oaAPI } from '../../lib/api'
+import type { Account, Topic } from '../../lib/operations'
+import type { WorkspaceTarget } from '../../routes'
+import { AccountName } from './Workspace'
+
+export type TopicEdit = { topic?: Topic; date?: string; appid?: string; writing?: boolean }
+
+export function TopicForm({
+  target,
+  accounts,
+  initial,
+  close,
+  saved,
+  write,
+}: {
+  target: WorkspaceTarget
+  accounts: Account[]
+  initial: TopicEdit
+  close: () => void
+  saved: () => void
+  write: (appid: string) => void
+}) {
+  const { topic, writing } = initial
+  const [account, setAccount] = useState(initial.appid || (accounts.length === 1 ? accounts[0].appid : ''))
+  const [title, setTitle] = useState(topic?.title ?? '')
+  const [notes, setNotes] = useState(topic?.notes ?? '')
+  const [links, setLinks] = useState(topic?.links.join('\n') ?? '')
+  const [dates, setDates] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      topic ? topic.plans.map((p) => [p.appid, p.date]) : initial.appid ? [[initial.appid, initial.date ?? '']] : [],
+    ),
+  )
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const input = useRef<InputRef>(null)
+  const alert = useRef<HTMLDivElement>(null)
+  async function submit() {
+    if (busy) return
+    if (writing) {
+      if (account) write(account)
+      return
+    }
+    if (!title.trim()) {
+      setError('请填写选题标题')
+      input.current?.focus()
+      return
+    }
+    const plans = accounts.flatMap<{ appid: string; id?: string; withdraw?: boolean; date?: string }>(({ appid }) => {
+      const old = topic?.plans.find((p) => p.appid === appid)
+      if (old) return Object.hasOwn(dates, appid) ? [] : [{ appid, id: old.id, withdraw: true }]
+      return Object.hasOwn(dates, appid) ? [{ appid, date: dates[appid] }] : []
+    })
+    setBusy(true)
+    try {
+      await oaAPI(target, topic ? `/topics/${topic.id}` : '/topics', {
+        method: topic ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          title,
+          notes,
+          links: links
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          plans,
+          version: topic?.version,
+        }),
+      })
+      saved()
+      close()
+    } catch (e) {
+      setError(errorText(e))
+      alert.current?.focus()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      centered
+      open
+      title={writing ? '选择写作账号' : topic ? '编辑选题与分配' : '记选题'}
+      afterOpenChange={(v) => {
+        if (v) input.current?.focus()
+      }}
+      onCancel={() => {
+        if (!busy) close()
+      }}
+      confirmLoading={busy}
+      okText={writing ? '开始写' : '保存选题'}
+      okButtonProps={{ disabled: !!writing && !account }}
+      onOk={() => void submit()}
+    >
+      <div className="op-form">
+        {writing ? (
+          <Radio.Group value={account} onChange={(e) => setAccount(e.target.value)}>
+            {accounts.map((a) => (
+              <Radio key={a.appid} value={a.appid}>
+                <AccountName account={a} />
+              </Radio>
+            ))}
+          </Radio.Group>
+        ) : (
+          <>
+            <label>
+              选题标题
+              <Input
+                ref={input}
+                autoFocus
+                value={title}
+                aria-label="选题标题"
+                onChange={(e) => setTitle(e.target.value)}
+                onPressEnter={() => void submit()}
+              />
+            </label>
+            <label>
+              思路与笔记
+              <Input.TextArea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </label>
+            <label>
+              参考链接（每行一条）
+              <Input.TextArea rows={2} value={links} onChange={(e) => setLinks(e.target.value)} />
+            </label>
+            {!!accounts.length && <b>分配公众号与计划日</b>}
+            {accounts.map((a) => {
+              const id = a.appid,
+                old = topic?.plans.find((p) => p.appid === id)
+              const checked = Object.hasOwn(dates, id)
+              return (
+                <div className="op-line" key={id}>
+                  <Checkbox
+                    disabled={!!old?.draft_id}
+                    checked={checked}
+                    onChange={(e) => {
+                      const next = { ...dates }
+                      if (e.target.checked) next[id] = old?.date ?? initial.date ?? ''
+                      else delete next[id]
+                      setDates(next)
+                    }}
+                  >
+                    <AccountName account={a} />
+                  </Checkbox>
+                  {checked &&
+                    (old ? (
+                      <span>{old.date || '待排期'}</span>
+                    ) : (
+                      <input
+                        aria-label={(a.name || id) + '计划日'}
+                        type="date"
+                        value={dates[id]}
+                        onChange={(e) => setDates({ ...dates, [id]: e.target.value })}
+                      />
+                    ))}
+                </div>
+              )
+            })}
+          </>
+        )}
+        <div tabIndex={-1} ref={alert}>
+          {error && <Alert role="alert" type="error" title={error} />}
+        </div>
+      </div>
+    </Modal>
+  )
+}

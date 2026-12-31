@@ -289,7 +289,8 @@ it('服务号交接后自动回复下方显示两类通知，恢复焦点时按�
 it('空间交接恢复原栏目，零账号可进入，撤权清空', async () => {
   const target = { tid: '10', page: 'workspace/calendar' } as const
   expect(loginPath(target, '?appid=wx_a')).toBe('/api/oa/v1/handoff/start?tid=10&page=workspace%2Fcalendar')
-  const context = vi.mocked(oaAPI).mockResolvedValue({ ...operator, accounts: [], role: 'user' })
+  const context = vi.mocked(oaAPI).mockImplementation(async (_, path) => path === '/context'
+    ? { ...operator, accounts: [], role: 'user' } : { topics: [], plans: [], drafts: [], jobs: [] })
   const path = '/tenants/10/workspace/calendar'
   const router = await open(path + '?oa_handoff=1')
   const host = document.createElement('div')

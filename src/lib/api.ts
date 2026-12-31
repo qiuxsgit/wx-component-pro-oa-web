@@ -42,6 +42,13 @@ export async function oaAPI<T>(target: OATarget, path: `/${string}`, options: Re
     const error = response.status === 403 ? '当前账号没有此公众号或该操作的权限。请返回微信工作台核对。'
       : response.status === 404 ? '公众号工作台尚未启用，或记录已不存在。'
         : '暂时无法完成操作，请稍后重试。'
+    if (!target.appid && path !== '/context') {
+      if (response.status === 401) recoverSession()
+      if ([400, 409].includes(response.status)) {
+        const message = (await response.json() as { message?: string }).message
+        if (message) throw new ApiError(message, response.status)
+      }
+    }
     throw new ApiError(error, response.status)
   }
   return await response.json() as T
