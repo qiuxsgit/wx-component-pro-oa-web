@@ -37,7 +37,11 @@ import { DraftPushDialog } from './DraftPushDialog'
 import { RichText } from './RichText'
 import { aiStageLabel } from './thinkingLine'
 import { useAiEditing } from './useAiEditing'
+import { DraftDialog } from './Drafts'
+import { publishAccess, type PublishAccess } from './publishing'
+import { draftReferencePath, type DraftReference } from '../../lib/operations'
 import './content.css'
+import './publishing.css'
 
 export function OfficialDraftEditor({ workspace, appid }: { workspace: WorkspaceDetail; appid: string }) {
   const [search] = useSearchParams()
@@ -77,9 +81,10 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
   const capabilities = caps.status === 'success' ? caps.data : undefined
   return <DraftWorkspace key={`${path}/${editorKey}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
     initialIndex={typeof location.state?.activeIndex === 'number' ? location.state.activeIndex : 0} platform={platform}
-    canManage={canManage} canPush={available} canAI={canManage && !!capabilities?.ai?.available} />
+    access={publishAccess(workspace, capabilities)} canPush={available} canAI={canManage && !!capabilities?.ai?.available} />
 }
 
+type Delivery = 'preview' | 'publish'
 type Exit = 'close' | 'reload'
 type Next = number | 'add' | Exit
 type InvalidField = 'title' | 'body' | 'cover' | 'source'
@@ -88,10 +93,11 @@ const blank = (): DraftEntry => ({ article: {}, localID: crypto.randomUUID() })
 const entryKey = (item: DraftEntry) => item.article.id ?? item.localID!
 const entriesFrom = (draft?: Draft | PlatformDraft) => draft?.articles?.length ? draft.articles.map((article, i) => ({ article, original: article, localID: 'new-' + i })) : [blank()]
 
-function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, platform, canManage, canPush, canAI }: {
+function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, platform, access, canPush, canAI }: {
   path: ApiPath; workspace: WorkspaceDetail; initialDraft?: Draft | PlatformDraft; initialIndex: number; account: WeChatAccount
-  platform: boolean; canManage: boolean; canPush: boolean; canAI: boolean
+  platform: boolean; access: PublishAccess; canPush: boolean; canAI: boolean
 }) {
+  const { canManage, canPublish, canPreview, canMass } = access
   const [base, setBase] = useState(initialDraft)
   const [entries, setEntries] = useState<DraftEntry[]>(() => entriesFrom(initialDraft))
   const [index, setIndex] = useState(() => Math.max(0, Math.min(initialIndex, entries.length - 1)))
@@ -102,7 +108,8 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
   const [preview, setPreview] = useState<{ html?: string }>()
   const [search, setSearch] = useSearchParams()
   const mcp = mcpPushRequest(search)
-  const [push, setPush] = useState(false)
+  const [push, setPush] = useState<Delivery | 'push'>()
+  const [delivery, setDelivery] = useState<Delivery>()
   const [resolve, setResolve] = useState(false)
   const [resolvedMediaID, setResolvedMediaID] = useState('')
   const [copy, setCopy] = useState(false)
@@ -150,6 +157,9 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
   const dirty = platform ? unsavedCount > 0 : currentDirty || groupDirty
   const currentHasChanges = platform ? unsaved[index] : !!entry.cover || Object.keys(editFields(entry.article, base?.articles[index])).length > 0
   const platformDraft = base && 'id' in base ? base : undefined
+  const [reference, retryReference] = useRequest<DraftReference>(
+    canManage && platformDraft ? draftReferencePath(account.appid, platformDraft.id) : null, { workspace: workspace.tenant_id })
+  const { topic, plan } = reference.status === 'success' ? reference.data : {}
   const { pushed, locked } = platformDraftState(platformDraft)
   const wechatState = platformDraft?.wechat_state
   const pushPending = ['pending', 'unknown', 'pushing', 'publishing', 'publish_unknown'].includes(wechatState ?? '')
@@ -462,8 +472,33 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
     } finally { setSaving(false) }
   }
 
+  function startDelivery(action: Delivery) {
+    const first = dirty ? unsaved.findIndex(Boolean) : pendingImages.findIndex(Boolean)
+    if (first >= 0) {
+      go(first)
+      setFocusMode(false)
+      setFailure(dirty ? `请先保存第 ${first + 1} 篇` : `请先处理第 ${first + 1} 篇的图片`)
+      return
+    }
+    if (!platformDraft || !checkRequired(currentEntries, currentEntries.map((_, i) => i))) return
+    setFailure('')
+    setPush(action)
+  }
+
+  function deliveryDialog(action: Delivery, draft: PlatformDraft) {
+    if (!draft.wechat_media_id || dirty || locked || !canManage || !(action === 'preview' ? canPreview : canPublish || canMass)) return null
+    const close = () => { setDelivery(undefined); closePush() }
+    if (draft.revision !== platformDraft?.revision) {
+      return <Modal open centered title="整组版本已变化" footer={null} onCancel={close}>请重新读取平台稿，核对整组内容后再继续。</Modal>
+    }
+    return <DraftDialog path={path} account={account} access={access} action={action}
+      mediaID={draft.wechat_media_id} expected={draft}
+      planDate={plan?.date} onPreview={() => setNotice('微信已受理预览请求')}
+      onClose={close} showRecords={id => void navigate(contentPagePath(path, 'records') + '?job=' + encodeURIComponent(id))} />
+  }
+
   function closePush() {
-    setPush(false)
+    setPush(undefined)
     if (mcp) {
       const params = new URLSearchParams(search)
       params.delete('mcp_push')
@@ -490,7 +525,10 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
       setEntries(list)
       switchTo(next, list)
       if (saved.push_error) setFailure(saved.push_error)
-      if (saved.wechat_state === 'pushed' && platformDraftState(saved).pushed) setNotice('已推送到微信草稿箱')
+      if (saved.wechat_state === 'pushed' && platformDraftState(saved).pushed && saved.wechat_media_id && !saved.locked && !saved.push_error) {
+        setNotice('已推送到微信草稿箱')
+        if (push && push !== 'push' && saved.revision === revision) setDelivery(push)
+      }
     } finally { setPushing(false) }
   }
 
@@ -608,6 +646,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
   const creatingCopy = !platform && !!base && entries.length > base.articles.length
   const canStage = pending !== undefined && pending !== 'close' && pending !== 'reload' &&
     (!base || entries.length > base.articles.length || pending === 'add')
+  const deliveryBlocked = saving || pushing || aiBusy || pushPending || refreshRequired || !canPush
   const canPushRevision = !aiBusy && !hasImageJobs && !!platformDraft && canPush && !dirty && !saving && !pushPending && (!pushed || needsRepush)
   const composing = aiState?.status === 'running' && !!aiState.request.guided
   const layout = aiState?.status === 'done' ? aiState.layout : undefined
@@ -672,10 +711,15 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
         {aiState?.external && (aiState.status === 'running' ? <Button size="small" onClick={ai.stop}>停止续写</Button> :
           aiState.message && <span role="status">{aiState.message}</span>)}
         <WorkspaceCredits workspaceId={workspace.tenant_id} name={workspace.name} />
-        <Button icon={<EyeOutlined aria-hidden />} onClick={() => setPreview({})}>预览</Button>
+        <Button icon={<EyeOutlined aria-hidden />} onClick={() => setPreview({})}>排版预览</Button>
         {base && (failure || refreshRequired) && <Button disabled={saving} onClick={() => go('reload')}>重新读取</Button>}
         {platform && canManage && !locked && <Button type={canPushRevision ? 'primary' : 'default'}
-          icon={<UploadOutlined aria-hidden />} loading={pushing} disabled={!canPushRevision} onClick={() => setPush(true)}>推送到微信</Button>}
+          icon={<UploadOutlined aria-hidden />} loading={pushing} disabled={!canPushRevision} onClick={() => setPush('push')}>推送到微信</Button>}
+        {platformDraft && canManage && !locked && <>
+          {canPreview && <Button disabled={deliveryBlocked} onClick={() => startDelivery('preview')}>发到手机</Button>}
+          {(canPublish || canMass) && <Button type="primary" disabled={deliveryBlocked || reference.status !== 'success'}
+            onClick={() => startDelivery('publish')}>发布与群发</Button>}
+        </>}
         <Button type="text" aria-label="关闭编辑页" icon={<CloseOutlined aria-hidden />} onClick={() => go('close')} />
       </Space>
     </header>
@@ -697,6 +741,13 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
           {creatingCopy && <p className="oa-copy-hint subtle">保存后将生成一组新草稿，原草稿仍可查看。</p>}
         </section>
         {platform && <div className="oa-draft-sync">
+          {reference.status === 'error' && <RequestError error={reference.error} retry={retryReference} />}
+          {topic && <details className="oa-editor-topic" open>
+            <summary>选题资料 · {topic.title}</summary>
+            {topic.notes && <p>{topic.notes}</p>}
+            {topic.links?.map((link, i) => <div key={i}><ExternalLink url={link}>{link}</ExternalLink></div>)}
+          </details>}
+          {plan?.date && <span>计划日 {plan.date}</span>}
           <h2><WechatOutlined aria-hidden />微信草稿箱 <span>{pushed && !dirty ? '已推送' : '未推送'}</span></h2>
           {platformDraft?.wechat_media_id && <Link to={contentPagePath(path, 'wechat-drafts')} target="_blank" rel="noopener">查看微信草稿</Link>}
           {platformDraft?.last_pushed_at && <span>最近推送 <span>{dateText(platformDraft.last_pushed_at)}</span></span>}
@@ -751,6 +802,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
                 onCrop={(file, coverOriginal) => {
                   if (ai.chatting) ai.stop()
                   if (coverPlan) changeImage(coverPlan.id)
+                  setNotice('')
                   setEntry(previous => ({
                     localID: previous.localID, original: previous.original,
                     article: { ...previous.article, thumb_media_id: '', thumb_url: '', ...(platform ? { cover_asset_id: '' } : {}) },
@@ -761,6 +813,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
                 onSelect={item => {
                   if (ai.chatting) ai.stop()
                   if (coverPlan) changeImage(coverPlan.id)
+                  setNotice('')
                   setEntry(previous => ({ localID: previous.localID, original: previous.original, article: { ...previous.article, thumb_media_id: item.media_id, thumb_url: '', ...(platform ? { cover_asset_id: '' } : {}) } }))
                   setFieldError(undefined)
                 }} />
@@ -810,7 +863,7 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
       <Input.TextArea autoFocus aria-label="续写要求" rows={3} placeholder="写下续写要求，留空则沿用上文的语气"
         value={continuePrompt} onChange={e => setContinuePrompt(e.target.value)} />
     </Modal>}
-    {preview && <Modal open centered className="oa-expanded-preview" title="手机预览" width={466} onCancel={() => setPreview(undefined)} footer={<Button onClick={() => setPreview(undefined)}>关闭</Button>}>
+    {preview && <Modal open centered className="oa-expanded-preview" title="排版预览" width={466} onCancel={() => setPreview(undefined)} footer={<Button onClick={() => setPreview(undefined)}>关闭</Button>}>
       {phonePreview(preview.html)}
     </Modal>}
     {imagePurpose && <ImageGeneration path={path} draftID={platformDraft?.id}
@@ -830,7 +883,9 @@ function DraftWorkspace({ path, workspace, initialDraft, initialIndex, account, 
         {platform && entries[removeIndex].article.id ? '将立即从平台草稿移除，本篇未保存的修改也会丢失。' : '的本地内容将丢失。'}</p>
     </ConfirmAction>}
     {platformDraft && copy && <CopyDraftDialog path={path} id={platformDraft.id} onClose={() => setCopy(false)} />}
+    {platformDraft && delivery && deliveryDialog(delivery, platformDraft)}
     {platformDraft && (push || mcp) && <DraftPushDialog path={path} id={platformDraft.id} account={account} mcp={mcp}
+      renderSynced={push && push !== 'push' && !mcp ? draft => deliveryDialog(push, draft) : undefined}
       disabled={!canPush || !canManage || saving || dirty || hasImageJobs || aiBusy}
       pushing={pushing} onClose={closePush} onConfirm={sendToWechat} />}
     {platformDraft && resolve && <ConfirmAction title="核对微信草稿" okText={resolvedMediaID.trim() ? '关联草稿' : '解除待核对'}

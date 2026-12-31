@@ -12,13 +12,14 @@ import { MassSettings, PhonePreview, ReprintPolicy } from './MassSettings'
 import { Schedule } from './Schedule'
 import { beijingTime, reprintText, scheduleValue, speedText, type MassConfig, type PublishAccess } from './publishing'
 
-export function PublishDialog({ path, draft, account, access, onClose, showRecords, reload, initialIDs = [], onResolve }: {
+export function PublishDialog({ planDate, onPreview, path, draft, account, access, onClose, showRecords, reload, initialIDs = [], onResolve }: {
+  planDate?: string; onPreview?: () => void
   path: ApiPath; draft: Draft; account: WeChatAccount; access: PublishAccess; onClose: () => void
   showRecords: (id: string) => void; reload: () => void; initialIDs?: string[]; onResolve?: () => void
 }) {
   const [mass, setMass] = useState(!access.canPublish || initialIDs.length > 0)
-  const [scheduled, setScheduled] = useState(false)
-  const [time, setTime] = useState(() => beijingTime().add(30, 'minute'))
+  const [scheduled, setScheduled] = useState(!!planDate)
+  const [time, setTime] = useState(() => planDate ? beijingTime(planDate + 'T00:00:00+08:00') : beijingTime().add(30, 'minute'))
   const [policy, setPolicy] = useState<boolean>()
   const [settings, refresh] = useRequest<MassConfig>(access.canMass ? `${path}/mass-settings` : null)
   const [overlay, setOverlay] = useState<'preview' | 'settings' | 'detail'>()
@@ -124,7 +125,7 @@ export function PublishDialog({ path, draft, account, access, onClose, showRecor
         </section>
       </div>
     </Modal>
-    {overlay === 'preview' && <PhonePreview path={path} draft={draft} onClose={() => setOverlay(undefined)} />}
+    {overlay === 'preview' && <PhonePreview account={account} onPreview={onPreview} path={path} draft={draft} onClose={() => setOverlay(undefined)} />}
     {overlay === 'detail' && <ArticleDetail path={path} kind="草稿" item={draft} account={account} onClose={() => setOverlay(undefined)} />}
     {overlay === 'settings' && <Modal open centered title="群发设置" width={840} onCancel={() => { setOverlay(undefined); refresh() }}
       footer={<Button type="primary" onClick={() => { setOverlay(undefined); refresh() }}>返回发布设置</Button>}>

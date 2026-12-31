@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import type { WorkspaceDetail } from '../../lib/model'
 import type { OperationContext } from '../Operations'
-import type { PublishAccess } from './publishing'
+import { publishAccess, type PublishAccess } from './publishing'
 import { contentPagePath, type Capabilities, type Capability, type View } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
 import { Loading, RequestError } from '../../ui'
@@ -51,19 +51,7 @@ export function CapabilityLayout() {
   if (capabilities.status === 'error') return <RequestError error={capabilities.error} retry={retry} />
   const caps = capabilities.data
   const { workspace } = props
-  const canManage = workspace.permissions.includes('oa.content.manage')
-  const mayMass = workspace.permissions.includes('oa.mass.send')
-  const wxPublish = !!caps.publish?.available
-  const wxMass = wxPublish && !!caps.mass?.available
-  const canMass = mayMass && wxMass
-  const service = !!caps.service_account && !!caps.verified
-  const access = {
-    canManage, canMass, service,
-    canPublish: workspace.permissions.includes('oa.publish') && wxPublish,
-    canSelect: service && canMass && workspace.permissions.includes('oa.fans.view'),
-    canDelete: workspace.permissions.includes('oa.publish.delete') && wxPublish,
-    canPreview: canManage && wxMass,
-  }
+  const access = publishAccess(workspace, caps)
   return <Outlet context={{ ...props, caps, access } satisfies ReadyContent} />
 }
 

@@ -122,7 +122,7 @@ export function MassSettings({ path, account, access }: { path: ApiPath; account
   </div>
 }
 
-export function PhonePreview({ path, draft, onClose }: { path: ApiPath; draft: Draft; onClose: () => void }) {
+export function PhonePreview({ path, draft, account, onPreview, onClose }: { account?: WeChatAccount; onPreview?: () => void; path: ApiPath; draft: Draft; onClose: () => void }) {
   const [result, retry] = useRequest<MassConfig>(`${path}/mass-settings`)
   const [receiver, setReceiver] = useState(blankContact)
   const [sent, setSent] = useState(false)
@@ -137,13 +137,15 @@ export function PhonePreview({ path, draft, onClose }: { path: ApiPath; draft: D
         media_id: draft.media_id, revision: draft.revision, [receiver.type === '微信号' ? 'towxname' : 'touser']: receiver.value.trim(),
       } })
       setSent(true)
+      onPreview?.()
     } catch (cause) { setError(errorText(cause)) } finally { setBusy(false) }
   }
   return <Modal open centered title="发送手机预览" onCancel={() => { if (!busy) onClose() }}
-    okText="发送预览" cancelText="取消" onOk={send} confirmLoading={busy} okButtonProps={{ disabled: !receiver.value.trim() }}
+    okText="发送预览" cancelText="取消" onOk={send} confirmLoading={busy} okButtonProps={{ disabled: !draft.revision || !receiver.value.trim() }}
     footer={sent ? <Button onClick={onClose}>关闭</Button> : undefined}>
     {sent ? <Alert type="success" showIcon title="微信已受理预览请求，请在手机上查看。" /> :
       <div className="oa-pub-stack">
+        {account && <strong>{account.nick_name}（{account.appid}）</strong>}
         {result.status === 'error' && <RequestError error={result.error} retry={retry} />}
         <Select placeholder="选择常用接收人，或在下方手动输入" value={receiver.name ? contacts.indexOf(receiver) : undefined}
           options={contacts.map((item, value) => ({ label: item.name + ' · ' + item.value, value }))}

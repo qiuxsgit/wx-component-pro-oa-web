@@ -1,5 +1,5 @@
 import { Alert, Modal, Tag } from 'antd'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { errorText, type ApiPath } from '../../lib/api'
 import { previewArticle } from '../../lib/articleCards'
 import type { WeChatAccount } from '../../lib/model'
@@ -57,15 +57,24 @@ function ArticleReview({ path, article, index, change, missing }: {
   </section>
 }
 
-export function DraftPushDialog({ path, id, account, mcp, disabled, pushing, onClose, onConfirm }: {
+export function DraftPushDialog({ renderSynced, path, id, account, mcp, disabled, pushing, onClose, onConfirm }: {
+  renderSynced?: (draft: PlatformDraft) => ReactNode
   path: ApiPath; id: string; account: WeChatAccount; mcp?: { id: string; revision: string }
   disabled: boolean; pushing: boolean; onClose: () => void; onConfirm: (revision: string) => Promise<void>
 }) {
   const detail = platformDraftPath(path, id)
   const [snapshot, reload] = useRequest<PlatformDraft>(detail)
   const draft = snapshot.status === 'success' ? snapshot.data : undefined
-  const [diff] = useRequest<DraftChanges>(draft ? `${detail}/changes?revision=${encodeURIComponent(draft.revision)}` : null)
+  const synced = draft && draft.wechat_media_id && !draft.locked && draft.revision === draft.pushed_revision &&
+    ['pushed', 'publish_failed'].includes(draft.wechat_state ?? '')
+  const [diff] = useRequest<DraftChanges>(draft && !(synced && renderSynced) ? `${detail}/changes?revision=${encodeURIComponent(draft.revision)}` : null)
   const [failure, setFailure] = useState('')
+  if (synced && renderSynced) {
+    if (failure || disabled) return <Modal open centered title="请核对推送结果" footer={null} onCancel={onClose}>
+      {failure || '草稿状态已变化，请重新读取平台稿。'}
+    </Modal>
+    return renderSynced(draft)
+  }
   const changes = diff.status === 'success' ? diff.data : undefined
   const update = !!draft?.wechat_media_id && !(draft.wechat_state === 'published' && draft.revision !== draft.pushed_revision)
   const removed = changes?.articles.filter(item => item.status === 'removed') ?? []

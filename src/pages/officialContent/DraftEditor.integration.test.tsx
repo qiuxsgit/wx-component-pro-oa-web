@@ -3,11 +3,11 @@ import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
-import { api, ApiError } from '../../lib/api'
+import { api, oaAPI, ApiError } from '../../lib/api'
 import { contentPath, uploadDraftAsset } from '../../lib/officialContent'
 import { OfficialDraftEditor } from './DraftEditor'
 
-vi.mock('../../lib/api', async original => ({ ...await original<typeof import('../../lib/api')>(), api: vi.fn() }))
+vi.mock('../../lib/api', async original => ({ ...await original<typeof import('../../lib/api')>(), api: vi.fn(), oaAPI: vi.fn() }))
 vi.mock('../../lib/officialContent', async original => ({ ...await original<typeof import('../../lib/officialContent')>(), uploadDraftAsset: vi.fn() }))
 vi.mock('../../WorkspaceCredits', () => ({ WorkspaceCredits: () => null }))
 vi.mock('./RichText', () => ({ RichText: ({ heading }: { heading: ReactNode }) => heading }))
@@ -26,7 +26,7 @@ const workspace = { tenant_id: '1', name: '空间', role: 'user', status: 1, per
 const writes = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method)
 let dispose: () => void
 
-async function open(search = '?draft_id=7', source = draft) {
+async function open(search = '?draft_id=7', source = draft, permissions: string[] = [...workspace.permissions]) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const style = window.getComputedStyle
@@ -35,9 +35,14 @@ async function open(search = '?draft_id=7', source = draft) {
   HTMLElement.prototype.scrollTo = vi.fn()
   URL.createObjectURL = vi.fn(() => 'blob:cover')
   URL.revokeObjectURL = vi.fn()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }))
+  vi.mocked(oaAPI).mockResolvedValue({})
   vi.mocked(api).mockImplementation(async url => {
+    if (url.endsWith('/drafts/detail?media_id=wx-2')) return current
+    if (url.endsWith('/publish-jobs')) return { id: '99' }
+    if (url.endsWith('/mass-settings')) return { contacts: [] }
     if (url.endsWith('/wx_a')) return { account_type: 1, appid: 'wx_a', nick_name: '测试账号' }
-    if (url.endsWith('/capabilities')) return { draft: { available: true } }
+    if (url.endsWith('/capabilities')) return { draft: { available: true }, publish: { available: true }, mass: { available: true } }
     if (url.includes('/changes?')) return { revision: source.revision, articles: [
       { id: '11', title: '甲', status: 'changed', changes: [{ field: 'title', before: '原题', after: '甲' }] },
       { id: '12', title: '乙', status: 'unknown', changes: [] },
@@ -46,7 +51,7 @@ async function open(search = '?draft_id=7', source = draft) {
     return source
   })
   const router = createMemoryRouter([{ path: editor, element: <OfficialDraftEditor appid="wx_a"
-    workspace={{ ...workspace, permissions: [...workspace.permissions] }} /> }], { initialEntries: [editor + search] })
+    workspace={{ ...workspace, permissions }} /> }, { path: path + '/records', element: <p>任务</p> }], { initialEntries: [editor + search] })
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
   dispose = () => { act(() => root.unmount()); router.dispose(); host.remove() }
@@ -230,4 +235,125 @@ it('首存后另开稿件，再返回首存地址时重新加载该组', async (
   expect(title().value).toBe('乙')
   await act(async () => router.navigate(-1))
   expect(title().value).toBe('甲')
+})
+
+const synced = { ...draft, wechat_media_id: 'wx-2', pushed_revision: '2', wechat_state: 'pushed' }
+const current = { media_id: 'wx-2', revision: 'wx-v', platform_draft_id: '7', platform_current: true, platform_revision: '2', articles: [a, b] }
+const author = ['oa.content.manage', 'oa.publish']
+
+it('未保存时定位本地篇目，编辑权单独支持排版和手机预览', async () => {
+  await open()
+  await edit('未保存的首篇')
+  await select(1)
+  await click('发到手机')
+  expect(title().value).toBe('未保存的首篇')
+  expect(document.body.textContent).not.toContain('发布与群发')
+  await click('排版预览')
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('未保存的首篇')
+  expect(writes()).toEqual([])
+})
+
+it('未同步时先核对最新两篇，推送后按新素材 ID 继续手机预览，改稿后禁止沿用旧预览', async () => {
+  await open(undefined, draft, author)
+  await click('发到手机')
+  expect(document.querySelectorAll('.oa-push-article')).toHaveLength(2)
+  expect(writes()).toEqual([])
+  vi.mocked(api).mockResolvedValueOnce(synced)
+  await click('推送全部 2 篇到微信草稿箱')
+  expect(writes()).toEqual([[drafts + '/7/push', { method: 'POST', body: { revision: '2' } }]])
+  const input = document.querySelector<HTMLInputElement>('.ant-modal input.ant-input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'reader')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('发送预览')
+  expect(writes()[1]).toEqual([path + '/mass-preview', { method: 'POST', body: { media_id: 'wx-2', revision: 'wx-v', towxname: 'reader' } }])
+  await click('关闭')
+  expect(document.body.textContent).toContain('微信已受理预览')
+  await click('选封面')
+  expect(document.body.textContent).not.toContain('微信已受理预览')
+  vi.mocked(uploadDraftAsset).mockResolvedValueOnce({ id: '6' })
+  await edit('预览后修改')
+  expect(document.body.textContent).not.toContain('微信已受理预览')
+  const changed = { ...synced, revision: '3', articles: [{ ...a, title: '预览后修改' }, b] }
+  vi.mocked(api).mockResolvedValueOnce({ ...changed, saved_article_id: '11' })
+  await click('保存当前篇')
+  vi.mocked(api).mockResolvedValueOnce(changed).mockResolvedValueOnce({ revision: '3', articles: [] })
+  await click('发布与群发')
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('当前版本 3')
+  expect(writes()).toHaveLength(3)
+})
+
+it('当前整组已同步时无需再次推送，最终确认才提交并返回该号任务', async () => {
+  const router = await open(undefined, synced, author)
+  await click('发布与群发')
+  await click('下一步，确认发布')
+  expect(document.querySelectorAll('.oa-pub-story b')).toHaveLength(2)
+  expect(writes()).toEqual([])
+  await click('确认立即发布')
+  expect(writes()).toEqual([[path + '/publish-jobs', { method: 'POST', body: { media_id: 'wx-2', revision: 'wx-v', mode: 'publish' } }]])
+  expect(router.state.location.pathname + router.state.location.search).toBe(path + '/records?job=99')
+})
+
+it.each([{ platform_current: false }, { platform_revision: '9' }, { platform_changed: true }, { platform_draft_id: '9' }])('微信详情与当前关联不符时停止发布 %o', async change => {
+  await open(undefined, synced, author)
+  vi.mocked(api).mockResolvedValueOnce(synced).mockResolvedValueOnce({ ...current, ...change })
+  await click('发布与群发')
+  expect(document.body.textContent).toContain('请重新读取平台稿')
+  expect(document.body.textContent).not.toContain('下一步，确认发布')
+  expect(writes()).toEqual([])
+})
+
+it('锁定后只查看任务，不允许重复提交', async () => {
+  const locked = { ...synced, locked: true, publish_job_id: '777' }
+  await open(undefined, locked, author)
+  expect(document.body.textContent).toContain('排版预览')
+  expect(document.body.textContent).not.toMatch(/发布与群发|发到手机/)
+  expect(document.querySelector('a[href$="?job=777"]')).toBeTruthy()
+})
+
+it('只从当前号读取选题资料，过期计划保持定时且不允许直接确认', async () => {
+  vi.mocked(oaAPI).mockResolvedValueOnce({ topic: { title: '日出', notes: '摄影笔记', links: ['https://example.org/'] }, plan: { date: '2020-01-01' } })
+  await open(undefined, synced, author)
+  expect(oaAPI).toHaveBeenCalledWith({ tid: '1', page: 'workspace' }, '/drafts/7/topic?appid=wx_a', expect.anything())
+  expect(document.body.textContent).toContain('摄影笔记')
+  await click('发布与群发')
+  expect(document.body.textContent).toContain('请选择未来的时间')
+  expect(button('下一步，确认发布').disabled).toBe(true)
+})
+
+it('其他页面已同步同版时直接预览，不重复推送', async () => {
+  await open()
+  vi.mocked(api).mockResolvedValueOnce(synced)
+  await click('发到手机')
+  expect(document.body.textContent).toContain('发送手机预览')
+  expect(writes()).toEqual([])
+})
+
+it('最新平台稿有其他篇的修改，重新核对整组，不打开旧微信版本', async () => {
+  await open(undefined, synced, author)
+  vi.mocked(api).mockResolvedValueOnce({ ...synced, revision: '3', articles: [a, { ...b, title: '新次条' }] })
+    .mockResolvedValueOnce({ revision: '3', articles: [] })
+  await click('发布与群发')
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('新次条')
+  expect(document.body.textContent).not.toContain('下一步，确认发布')
+  expect(writes()).toEqual([])
+})
+
+it('推送结果待核对时停止后续操作', async () => {
+  await open(undefined, draft, author)
+  await click('发布与群发')
+  vi.mocked(api).mockResolvedValueOnce({ ...draft, wechat_state: 'unknown' })
+  await click('推送全部 2 篇到微信草稿箱')
+  expect(button('发到手机').disabled).toBe(true)
+  expect(button('发布与群发').disabled).toBe(true)
+  expect(button('核对推送').disabled).toBe(false)
+  expect(writes()).toHaveLength(1)
+})
+
+it('无编辑权不加载选题和接收人，旧微信稿入口保留', async () => {
+  await open(undefined, synced, ['oa.publish'])
+  expect(oaAPI).not.toHaveBeenCalled()
+  expect(document.body.textContent).not.toMatch(/发到手机|发布与群发/)
+  expect(document.body.textContent).toContain('查看微信草稿')
 })

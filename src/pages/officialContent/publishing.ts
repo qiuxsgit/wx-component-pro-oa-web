@@ -1,6 +1,7 @@
 import dayjs, { type Dayjs } from 'dayjs'
 import type { FanTag } from '../../lib/fans'
-import type { PublishJob } from '../../lib/officialContent'
+import type { WorkspaceDetail } from '../../lib/model'
+import type { Capabilities, PublishJob } from '../../lib/officialContent'
 
 export interface PublishAccess {
   canManage: boolean
@@ -10,6 +11,22 @@ export interface PublishAccess {
   canSelect: boolean
   canDelete: boolean
   service: boolean
+}
+
+export function publishAccess(workspace: WorkspaceDetail, caps?: Capabilities): PublishAccess {
+  const canManage = workspace.permissions.includes('oa.content.manage')
+  const mayMass = workspace.permissions.includes('oa.mass.send')
+  const wxPublish = !!caps?.publish?.available
+  const wxMass = wxPublish && !!caps?.mass?.available
+  const canMass = mayMass && wxMass
+  const service = !!caps?.service_account && !!caps?.verified
+  return {
+    canManage, canMass, service,
+    canPublish: workspace.permissions.includes('oa.publish') && wxPublish,
+    canSelect: service && canMass && workspace.permissions.includes('oa.fans.view'),
+    canDelete: workspace.permissions.includes('oa.publish.delete') && wxPublish,
+    canPreview: canManage && wxMass,
+  }
 }
 
 export interface Contact { name: string; type: '微信号' | 'OpenID'; value: string }

@@ -1,9 +1,9 @@
 import { EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Button, Dropdown, Select } from 'antd'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { WorkspaceOperator } from '../../lib/api'
-import { contentPath, platformDraftEditorPath } from '../../lib/officialContent'
+import { contentPath, platformDraftEditorPath, watchContent } from '../../lib/officialContent'
 import { cards, dayFormat, type Card, type Metric, type Overview, type Topic, type Account } from '../../lib/operations'
 import { useRequest } from '../../lib/useRequest'
 import { oaPath, type WorkspaceTarget } from '../../routes'
@@ -84,6 +84,14 @@ export function OperationsWorkspace({
   const stats = permissions?.includes('oa.analytics.view')
   const scope = { workspace: tid, revision, keepData: true }
   const [overview, reload] = useRequest<Overview>('/overview', scope)
+  useEffect(() => {
+    const subscriptions = accounts.map(({ appid }) =>
+      watchContent(contentPath(tid, appid), (view) => {
+        if (view === 'drafts') reload()
+      }),
+    )
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe())
+  }, [accounts, tid, reload])
   const [performance, retry] = useRequest<Metric[]>(stats ? '/performance' : null, scope)
   const metrics = performance.status === 'success' ? performance.data : []
   const all = overview.status === 'success' ? cards(overview.data) : []

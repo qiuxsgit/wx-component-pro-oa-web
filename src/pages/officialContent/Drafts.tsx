@@ -46,19 +46,20 @@ export function Drafts({ path, access, account, showRecords, initialIDs }: {
       </Space>} />}
     </ContentList>
     {selection?.action === 'copy' && <CopyDraftDialog path={path} id={selection.draft.media_id} legacy onClose={() => setSelection(undefined)} />}
-    {selection && selection.action !== 'copy' && <DraftDialog path={path} {...selection} account={account} onClose={() => setSelection(undefined)} onDeleted={reload}
+    {selection && selection.action !== 'copy' && <DraftDialog path={path} action={selection.action} mediaID={selection.draft.media_id} account={account} onClose={() => setSelection(undefined)} onDeleted={reload}
       access={access} initialIDs={ids ?? undefined} showRecords={showRecords} onResolve={canPublish ? () => setSelection({ ...selection, action: 'resolve' }) : undefined} />}
   </>
 }
 
-function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRecords, onResolve, access, initialIDs }: {
+export function DraftDialog({ expected, planDate, onPreview, path, mediaID, action, account, onClose, onDeleted, showRecords, onResolve, access, initialIDs }: {
+  expected?: { id: string; revision: string }; planDate?: string; onPreview?: () => void
   access: PublishAccess; initialIDs?: string[]
-  path: ApiPath; draft: Draft; action: DraftAction; account: WeChatAccount; onClose: () => void; onDeleted: () => void
+  path: ApiPath; mediaID: string; action: DraftAction; account: WeChatAccount; onClose: () => void; onDeleted?: () => void
   showRecords: (id: string) => void; onResolve?: () => void
 }) {
-  const [result, retry] = useRequest<Draft>(action === 'resolve' ? null : contentDetail(path, 'drafts', draft.media_id))
+  const [result, retry] = useRequest<Draft>(action === 'resolve' ? null : contentDetail(path, 'drafts', mediaID))
   if (action === 'resolve') return <ConfirmAction title="解除发布待核对" okText="确认解除" danger onClose={onClose}
-    run={async () => { await api(`${path}/publish-block/resolve`, { method: 'POST', body: { media_id: draft.media_id } }) }}>
+    run={async () => { await api(`${path}/publish-block/resolve`, { method: 'POST', body: { media_id: mediaID } }) }}>
     <p>上一次发布可能已成功。请先在微信公众平台核对，再解除草稿的发布限制。</p>
   </ConfirmAction>
   if (result.status !== 'success') return <Modal open centered title="读取草稿" footer={null} onCancel={onClose}>
@@ -66,16 +67,20 @@ function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRec
   </Modal>
   const current = result.data
   if (action === 'view') return <ArticleDetail path={path} kind="草稿" item={current} account={account} onClose={onClose} />
-  if (current.active_job_id || (action !== 'delete' && current.platform_draft_id && !current.platform_current)) {
+  if (current.active_job_id || (!expected && action !== 'delete' && current.platform_draft_id && !current.platform_current)) {
     return <Modal open centered title="微信草稿不可用" footer={null} onCancel={onClose}>
       {current.active_job_id ? <Button onClick={() => showRecords(current.active_job_id!)}>已锁定，查看任务</Button> : '历史关联稿不能发布，请核对平台稿。'}
     </Modal>
   }
-  if (action === 'preview') return <PhonePreview path={path} draft={current} onClose={onClose} />
+  if (expected && (current.restricted || !current.revision || current.media_id !== mediaID ||
+    !current.platform_current || current.platform_draft_id !== expected.id || current.platform_revision !== expected.revision || current.platform_changed)) {
+    return <Modal open centered title="微信草稿关联或版本已变化" footer={null} onCancel={onClose}>请重新读取平台稿，核对整组内容后再继续。</Modal>
+  }
+  if (action === 'preview') return <PhonePreview account={account} onPreview={onPreview} path={path} draft={current} onClose={onClose} />
   if (action === 'delete') return <ConfirmAction title="删除微信草稿" okText="删除草稿" danger onClose={onClose}
     run={async () => {
-      await api(contentQuery(`${path}/drafts`, { media_id: draft.media_id, revision: current.revision ?? '' }), { method: 'DELETE' })
-      onDeleted(); notifyContent(path, 'wechat-drafts')
+      await api(contentQuery(`${path}/drafts`, { media_id: mediaID, revision: current.revision ?? '' }), { method: 'DELETE' })
+      onDeleted?.(); notifyContent(path, 'wechat-drafts')
       if (current.platform_draft_id) notifyContent(path, 'drafts')
     }}>
     <p>将从「{account.nick_name || account.appid}」的微信草稿箱删除本组 {current.articles.length} 篇文章。</p>
@@ -84,6 +89,6 @@ function DraftDialog({ path, draft, action, account, onClose, onDeleted, showRec
       ? '平台原稿会保留，删除后需重新推送才能发布。'
       : '这是历史关联的微信草稿，删除不会影响平台原稿和当前关联。'}</p>}
   </ConfirmAction>
-  return <PublishDialog path={path} draft={current} access={access} initialIDs={initialIDs} onClose={onClose} account={account}
+  return <PublishDialog planDate={planDate} onPreview={onPreview} path={path} draft={current} access={access} initialIDs={initialIDs} onClose={onClose} account={account}
     reload={retry} showRecords={showRecords} onResolve={onResolve} />
 }

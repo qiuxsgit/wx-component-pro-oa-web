@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { oaAPI, type WorkspaceOperator } from './api'
+import type { WorkspaceOperator } from './api'
 import { statusLabels, type PublishJob } from './officialContent'
 import { beijingTime } from '../pages/officialContent/publishing'
 
@@ -27,13 +27,8 @@ export type Metric = {
   read_subscribe_user: number | null
 }
 
-export function draftReference(tid: string, appid: string, id: string, signal?: AbortSignal) {
-  return oaAPI<{ topic?: Topic; plan?: Plan }>(
-    { tid, page: 'workspace' },
-    `/drafts/${id}/topic?appid=${encodeURIComponent(appid)}`,
-    { signal },
-  )
-}
+export type DraftReference = { topic?: Topic; plan?: Plan }
+export const draftReferencePath = (appid: string, id: string) => `/drafts/${id}/topic?appid=${encodeURIComponent(appid)}` as const
 export const dayFormat = 'YYYY-MM-DD'
 export const nextMonth = (date: string, step: number) => dayjs(date).add(step, 'month').format(dayFormat)
 export const sequence = (date: string, n: number) =>

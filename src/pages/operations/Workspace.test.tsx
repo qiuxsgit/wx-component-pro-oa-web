@@ -276,3 +276,22 @@ it('从待排期用键盘为旧稿安排下月以后的计划日，沿用原稿 
     expect(api).not.toHaveBeenCalled()
   }, 'calendar')
 })
+
+it('编辑器创建任务后刷新当前工作空间卡片', async () => {
+  let published = false
+  vi.mocked(oaAPI).mockImplementation(async (_, path) =>
+    path === '/context' ? context : { ...data, jobs: published ? [job] : [] },
+  )
+  const channels = new Map<string, BroadcastChannel>()
+  vi.stubGlobal('BroadcastChannel', class {
+    constructor(name: string) { channels.set(name, this as unknown as BroadcastChannel) }
+    close() {}
+  })
+  await board(async (host) => {
+    expect(host.querySelector('[data-stage="已定时"] button.op-ticket')).toBeNull()
+    published = true
+    const channel = channels.get('/tenants/42/authorizers/a/content')!
+    await act(async () => channel.onmessage!(new MessageEvent('message', { data: 'drafts' })))
+    expect(host.querySelector('[data-stage="已定时"] button.op-ticket')?.textContent).toContain('路线')
+  })
+})

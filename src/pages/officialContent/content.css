@@ -622,3 +622,6 @@ button.oa-embed-image { display: block; }
 .oa-push-cover { max-width: 150px; margin-top: 8px; }
 .oa-push-comparison > :first-child .oa-push-edited { outline: 2px solid var(--ant-color-error-border); }
 .oa-push-comparison > :last-child .oa-push-edited { outline: 2px solid var(--ant-color-success-border); }
+.oa-editor-topic { max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
+.oa-editor-topic summary { cursor: pointer; font-weight: 500; }
+.oa-editor-topic p { white-space: pre-wrap; }
