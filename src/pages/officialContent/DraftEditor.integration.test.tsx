@@ -238,7 +238,7 @@ it('首存后另开稿件，再返回首存地址时重新加载该组', async (
 })
 
 const synced = { ...draft, wechat_media_id: 'wx-2', pushed_revision: '2', wechat_state: 'pushed' }
-const current = { media_id: 'wx-2', revision: 'wx-v', platform_draft_id: '7', platform_current: true, platform_revision: '2', articles: [a, b] }
+const current = { media_id: 'wx-2', revision: 'wx-v', platform_draft_id: '7', platform_current: true, push_matched: true, platform_revision: '2', articles: [a, b] }
 const author = ['oa.content.manage', 'oa.publish']
 
 it('未保存时定位本地篇目，编辑权单独支持排版和手机预览', async () => {
@@ -356,4 +356,20 @@ it('无编辑权不加载选题和接收人，旧微信稿入口保留', async (
   expect(oaAPI).not.toHaveBeenCalled()
   expect(document.body.textContent).not.toMatch(/发到手机|发布与群发/)
   expect(document.body.textContent).toContain('查看微信草稿')
+})
+
+it.each([
+  { action: '发布与群发', matched: false },
+  { action: '发到手机', matched: undefined },
+])('微信端改文或无可用基线时阻止 $action，展示当前微信稿并可重读', async ({ action, matched }) => {
+  await open(undefined, synced, author)
+  vi.mocked(api).mockResolvedValueOnce(synced).mockResolvedValueOnce({
+    ...current, revision: 'wx-new', push_matched: matched, articles: [{ ...a, content: '<p>微信后台改文</p>' }, b],
+  })
+  await click(action)
+  expect(document.body.textContent).not.toMatch(/下一步，确认发布|发送手机预览/)
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('微信后台改文')
+  await click('重新读取微信稿')
+  expect(document.body.textContent).toContain(action === '发到手机' ? '发送手机预览' : '下一步，确认发布')
+  expect(writes()).toEqual([])
 })

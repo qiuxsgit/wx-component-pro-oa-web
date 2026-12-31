@@ -51,6 +51,7 @@ export interface Draft extends ContentItem {
   articles: Article[]
   platform_draft_id?: string
   platform_current?: boolean
+  push_matched?: boolean
   platform_revision?: string
   platform_changed?: boolean
   active_job_id?: string

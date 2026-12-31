@@ -76,6 +76,13 @@ export function DraftDialog({ expected, planDate, onPreview, path, mediaID, acti
     !current.platform_current || current.platform_draft_id !== expected.id || current.platform_revision !== expected.revision || current.platform_changed)) {
     return <Modal open centered title="微信草稿关联或版本已变化" footer={null} onCancel={onClose}>请重新读取平台稿，核对整组内容后再继续。</Modal>
   }
+  if (expected && !current.push_matched) {
+    return <ArticleDetail path={path} kind="草稿" item={current} account={account} onClose={onClose}
+      actions={<Space>
+        <span role="alert">微信稿已变化或缺少推送记录，请核对当前微信稿。</span>
+        <Button onClick={retry}>重新读取微信稿</Button>
+      </Space>} />
+  }
   if (action === 'preview') return <PhonePreview account={account} onPreview={onPreview} path={path} draft={current} onClose={onClose} />
   if (action === 'delete') return <ConfirmAction title="删除微信草稿" okText="删除草稿" danger onClose={onClose}
     run={async () => {
