@@ -82,6 +82,7 @@ function NotificationPage({ kind }: { kind: 'oa_subscribe' | 'oa_template' }) {
   const { workspace, account } = useOutletContext<OperationContext>()
   const permission = kind === 'oa_subscribe' ? 'oa.subscribe' : 'oa.template'
   return <Notifications tid={workspace.tenant_id} account={account} kind={kind}
+    canViewFans={kind === 'oa_subscribe' && workspace.permissions.includes('oa.fans.view')}
     canManage={workspace.permissions.includes(permission + '.manage')}
     canSend={workspace.permissions.includes(permission + '.send')} />
 }

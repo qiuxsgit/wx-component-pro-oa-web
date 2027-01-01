@@ -35,8 +35,8 @@ afterEach(async () => {
   document.body.replaceChildren()
   vi.unstubAllGlobals()
 })
-const render = (appid = 'wxA', canManage = true, canSend = true, kind: 'oa_template' | 'oa_subscribe' = 'oa_subscribe') =>
-  act(async () => root.render(<Notifications tid="7" account={{ ...account, appid }} kind={kind} canManage={canManage} canSend={canSend} />))
+const render = (appid = 'wxA', canManage = true, canSend = true, kind: 'oa_template' | 'oa_subscribe' = 'oa_subscribe', canPick = false) =>
+  act(async () => root.render(<Notifications tid="7" account={{ ...account, appid }} kind={kind} canManage={canManage} canSend={canSend} canViewFans={canPick} />))
 const button = (text: string) => Array.from(document.querySelectorAll('button')).find(b => b.textContent.replace(/\s/g, '') === text)
 const click = (el: string | Element) => act(async () => ((typeof el === 'string' ? button(el) : el) as HTMLElement).click())
 const input = (label: string, value: string) => act(async () => {
@@ -89,10 +89,10 @@ it('按顺序添加 2 至 5 个关键词，校验场景，回读失败保留 ID 
   await publicTab()
   await click('选用')
   const boxes = document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]')
-  await input('服务场景', '报名')
-  await click(boxes[0])
-  expect(button('添加模板')!.disabled).toBe(true)
-  for (const box of [...boxes].slice(1, 5)) await click(box)
+  expect(button('查看关键词')).toBeUndefined()
+  expect([...boxes].map(b => b.checked)).toEqual([true, true, true, true, true, false])
+  expect(phone()).toContain('示例4')
+  expect(phone()).not.toContain('示例5')
   expect(boxes[5].disabled).toBe(true)
   await click(boxes[4])
   expect(boxes[5].disabled).toBe(false)
@@ -107,6 +107,7 @@ it('按顺序添加 2 至 5 个关键词，校验场景，回读失败保留 ID 
     drag[3].dispatchEvent(new Event('dragstart', { bubbles: true }))
     drag[2].dispatchEvent(new Event('drop', { bubbles: true }))
   })
+  expect(phone()).toMatch(/示例1.*示例0.*示例3.*示例2/)
   request.mockResolvedValueOnce(ok({ template_id: 'new_ID' })).mockRejectedValueOnce(new Error())
   const add = button('添加模板')!
   await act(async () => { add.click(); add.click() })
@@ -199,7 +200,7 @@ it('微信明确拒绝后可返回修改，关闭后清除输入，重新打开�
 
 it('无效授权、非服务号和未认证账号不请求，未开通提示与权限错误独立', async () => {
   for (const props of [{ auth_status: 2 }, { service_type: 0 }, { verify_type: -1 }]) {
-    await act(async () => root.render(<Notifications tid="7" kind="oa_template" account={{ ...account, ...props }} canManage canSend />))
+    await act(async () => root.render(<Notifications tid="7" kind="oa_template" account={{ ...account, ...props }} canManage canSend canViewFans={false} />))
     expect(document.body.textContent).toMatch(/授权|服务号|认证/)
   }
   expect(request).not.toHaveBeenCalled()
@@ -294,4 +295,117 @@ it.each(['添加', '删除'])('%s超时后仅提示核实，不能重复提交',
   expect(document.body.textContent).toContain(action + '结果未知')
   expect(button(submit)).toBeUndefined()
   expect(writes()).toHaveLength(1)
+})
+
+const phone = () => document.querySelector('[aria-label="手机微信预览"]')!.textContent!
+const recipient = () => document.querySelector<HTMLInputElement>('[aria-label="接收人 OpenID"]')!.value
+
+it('只读可看完整列表和前五项预览，清空选择后不回填', async () => {
+  await render('wxA', false)
+  await publicTab()
+  await click('查看关键词')
+  expect(phone()).toContain('示例4')
+  expect(phone()).not.toContain('示例5')
+  expect(document.body.textContent).toContain('示例5')
+  expect(document.querySelector('[role=dialog] input')).toBeNull()
+  await render('wxB')
+  await publicTab()
+  await click('选用')
+  for (const box of document.querySelectorAll('[role=dialog] input:checked')) await click(box)
+  await input('服务场景', '报名')
+  expect(phone()).toContain('未选择关键词')
+  expect(button('添加模板')!.disabled).toBe(true)
+  await click('取消')
+  await click('选用')
+  expect(phone()).toContain('示例4')
+})
+
+it('预览匹配标签并保留冒号，输入后不混用示例，无名单权限仅手输', async () => {
+  request.mockResolvedValueOnce(list([{ ...item, example: '状态:已报名\n地点：一楼 10:30\n状态:候补' }]))
+  await render()
+  await click('测试发送')
+  expect(button('选择粉丝')).toBeUndefined()
+  expect(phone()).toContain('一楼 10:30')
+  expect(phone()).not.toContain('已报名')
+  expect(phone()).not.toContain('thing1')
+  await input('thing1', '大堂')
+  expect(phone()).toContain('大堂')
+  expect(phone()).not.toContain('10:30')
+  expect(writes()).toHaveLength(0)
+})
+
+it('名单按当前账号查询，选择回填后可覆盖，确认只发送最终输入', async () => {
+  await render('wxA', false, true, 'oa_subscribe', true)
+  await click('测试发送')
+  await input('接收人 OpenID', 'keep')
+  await input('thing1', '会场')
+  request.mockResolvedValueOnce(list([]))
+  await click('选择粉丝')
+  expect(phone()).toContain('会场')
+  const search = document.querySelector('[aria-label="搜索接收人"]')!
+  await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(recipient()).toBe('keep')
+  request.mockRejectedValueOnce(new Error('失败'))
+  await click('选择粉丝')
+  expect(button('返回手输')).toBeTruthy()
+  request.mockResolvedValueOnce(list([{ id: 'off', remark: '已取关' }, { id: '1', openid: 'picked', remark: '运营' }]))
+  await input('搜索接收人', '运营')
+  await click('查询')
+  const [url, init] = request.mock.calls.at(-1)!
+  expect(url).toContain('/authorizers/wxA/fans/list')
+  expect(JSON.parse(String(init.body))).toEqual({ status: 'active', word: '运营', offset: 0, count: 4 })
+  expect(document.body.textContent).not.toContain('已取关')
+  await click(document.querySelector('[aria-label="选择 picked"]')!)
+  expect(recipient()).toBe('picked')
+  await input('接收人 OpenID', 'manual_2')
+  await choose('phrase2', '候补')
+  await click('预览确认')
+  expect(phone()).toContain('会场')
+  request.mockResolvedValueOnce(ok({ accepted: true }))
+  await click('确认发送')
+  expect(JSON.parse(String(request.mock.calls.at(-1)![1].body)).touser).toBe('manual_2')
+})
+
+it('名单请求晚于权限变化则丢弃', async () => {
+  await render('wxA', false, true, 'oa_subscribe', true)
+  await click('测试发送')
+  let finish!: (response: Response) => void
+  request.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await click('选择粉丝')
+  const signal = request.mock.calls.at(-1)![1].signal
+  await render('wxA', false, true)
+  expect(signal?.aborted).toBe(true)
+  await act(async () => finish(list([{ openid: 'stale' }])))
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+})
+
+it('服务号预览随跳转方式变化，旧搜索结果不覆盖当前名单', async () => {
+  await render('wxA', true, true, 'oa_subscribe', true)
+  await click('测试发送')
+  expect(phone()).not.toContain('查看详情')
+  await click(document.querySelector('input[value="网页"]')!)
+  expect(phone()).toContain('查看详情')
+  await click(document.querySelector('input[value="小程序"]')!)
+  expect(phone()).toContain('进入小程序查看')
+  let finish!: (response: Response) => void
+  request.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await click('选择粉丝')
+  await input('搜索接收人', '最新')
+  request.mockResolvedValueOnce(list([{ openid: 'newFan' }]))
+  await click('查询')
+  await act(async () => finish(list([{ openid: 'staleFan' }])))
+  expect(document.body.textContent).toContain('newFan')
+  expect(document.body.textContent).not.toContain('staleFan')
+})
+
+it('焦点移到名单底部后 Esc 仍返回手输', async () => {
+  await render('wxA', true, true, 'oa_subscribe', true)
+  await click('测试发送')
+  await input('接收人 OpenID', 'keep')
+  request.mockResolvedValueOnce(list([]))
+  await click('选择粉丝')
+  const back = button('返回手输')!
+  back.focus()
+  await act(async () => { back.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(recipient()).toBe('keep')
 })
