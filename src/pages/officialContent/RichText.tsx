@@ -1,5 +1,6 @@
 import { AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined, BoldOutlined, ClearOutlined, FileImageOutlined, PictureOutlined, FontColorsOutlined, IdcardOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, RedoOutlined, UnderlineOutlined, UndoOutlined, UnorderedListOutlined, WechatOutlined } from '@ant-design/icons'
 import Image from '@tiptap/extension-image'
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { NodeSelection } from '@tiptap/pm/state'
 import { previewArticle, readCard, type ArticleCard } from '../../lib/articleCards'
 import { CardDialog } from './CardDialog'
@@ -21,6 +22,11 @@ import { aiHistoryPlugin, aiRewriteHighlightPlugin, highlightAiRewrite, type AiT
 import { imageSlotPlugin } from './imageSlot'
 import { hasUnsupportedBody } from './draftEditing'
 import { blockKeys, BlockAppearance, TextAppearance, type ArticleAppearance, type FormatKey } from './articleTypography'
+
+// Platform HTML stores column widths on cells and does not support colgroup.
+const ArticleTable = Table.extend({
+  renderHTML: ({ HTMLAttributes }) => ['table', HTMLAttributes, ['tbody', 0]],
+}).configure({ View: null })
 
 const InlineImage = Image.extend({
   addAttributes() {
@@ -71,11 +77,12 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false, defaultProtocol: 'https' },
-        trailingNode: { notAfter: ['articleCard'] } }),
-      TextAlign.configure({ types: ['heading', 'paragraph'] }), InlineImage, AiEditing, ...(platform ? [BlockAppearance, TextAppearance] : []),
+        trailingNode: { notAfter: ['articleCard', 'blockquote'] } }),
+      TextAlign.configure({ types: ['heading', 'paragraph'] }), InlineImage, AiEditing,
+      ...(platform ? [BlockAppearance, TextAppearance, ArticleTable, TableRow, TableHeader, TableCell] : []),
       ...articleCardNodes.map(node => node.configure({ path: platform ? path : undefined })),
     ],
-    content: sanitizedArticle(original, platform ? path : undefined),
+    content: disabled || unsupported ? '' : sanitizedArticle(original, platform ? path : undefined),
     editable: !locked && !disabled && !unsupported,
     editorProps: {
       attributes: { 'aria-label': '正文', role: 'textbox', 'aria-multiline': 'true', class: 'oa-rich-body' },
@@ -102,7 +109,11 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
     onTransaction: ({ transaction }) => {
       if (transaction.docChanged && !originalDoc.current) originalDoc.current = transaction.before
     },
-    onUpdate: ({ editor: current }) => onChange(originalDoc.current?.eq(current.state.doc) ? original : current.isEmpty ? '' : current.getHTML()),
+    onUpdate: ({ editor: current, transaction }) => {
+      // A decoration-only transaction can trigger a trailing paragraph on open.
+      if (!transaction.docChanged || disabled || unsupported) return
+      onChange(originalDoc.current?.eq(current.state.doc) ? original : current.isEmpty ? '' : current.getHTML())
+    },
   })
   useEffect(() => {
     editor?.setEditable(!locked && !disabled && !unsupported, false)

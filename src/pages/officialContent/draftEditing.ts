@@ -60,7 +60,8 @@ export function hasUnsupportedBody(body?: string, platform = false) {
       const card = readCard(node)
       return !card || (!platform && !!card.asset)
     }
-    if (!node.matches('p,div,span,br,b,strong,i,em,u,s,strike,a,ul,ol,li,blockquote,h1,h2,h3,h4,h5,h6,hr,img,code,pre')) return true
+    if (!node.matches('p,div,span,br,b,strong,i,em,u,s,strike,a,ul,ol,li,blockquote,h1,h2,h3,h4,h5,h6,hr,img,code,pre') &&
+      !(platform && node.matches('table,thead,tbody,tr,td,th'))) return true
     const style = node.getAttribute('style')?.trim()
     if (!style) return false
     if (node.parentElement?.matches(cardSelector) && readCard(node.parentElement)?.kind === 'compact') return false

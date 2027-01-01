@@ -10,6 +10,7 @@ const styleNames = {
 export type FormatKey = keyof typeof styleNames
 export type ArticleAppearance = Partial<Record<FormatKey, string | null>>
 const textKeys = ['fontSize', 'fontFamily', 'color', 'background'] as const
+const tableKeys = [...textKeys, 'width', 'border', 'padding', 'lineHeight'] as const
 export const blockKeys = [...textKeys, 'lineHeight', 'spacing', 'border', 'borderTop', 'borderLeft', 'borderBottom', 'padding'] as const
 
 export function generalArticleLayout(node: Node): Node {
@@ -43,6 +44,10 @@ export function formatValue(key: FormatKey, value: string) {
 export function inlineStyleAllowed(tag: string, name: string, value: string) {
   const key = (Object.keys(styleNames) as FormatKey[]).find(candidate => styleNames[candidate] === name)
   if (tag === 'img') return key === 'width' && !!formatValue(key, value)
+  if (tag === 'table' || tag === 'td' || tag === 'th') {
+    if (name === 'text-align') return tag !== 'table' && /^(left|center|right)$/.test(value)
+    return !!key && tableKeys.some(item => item === key) && !!formatValue(key, value)
+  }
   if (tag === 'span') return !!key && textKeys.some(item => item === key) && !!formatValue(key, value)
   if (tag === 'p' || /^h[1-6]$/.test(tag)) {
     return name === 'text-align' ? /^(left|center|right|justify)$/.test(value) :
@@ -89,5 +94,6 @@ export const BlockAppearance = Extension.create({
       },
     } },
     { types: ['image'], attributes: styleAttributes(['width']) },
+    { types: ['table', 'tableCell', 'tableHeader'], attributes: styleAttributes(tableKeys) },
   ],
 })

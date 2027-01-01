@@ -107,6 +107,7 @@
 .oa-rich-body { line-height: 1.75; overflow-wrap: anywhere; }
 .oa-rich-body :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, pre) { margin: 0 0 .7em; }
 .oa-rich-body :is(img, video, table) { max-width: 100%; }
+.oa-rich-body :is(td, th) > p:last-child { margin-bottom: 0; }
 .oa-rich-body blockquote { padding-left: 10px; border-left: 3px solid var(--ant-color-border); color: var(--muted); }
 .oa-rich-body pre { overflow: auto; white-space: pre-wrap; background: var(--ant-color-fill-tertiary); padding: 8px; border-radius: 6px; }
 .oa-form { display: grid; gap: 8px; }

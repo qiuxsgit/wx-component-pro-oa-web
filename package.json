@@ -18,6 +18,7 @@
   "dependencies": {
     "@ant-design/icons": "6.3.4",
     "@tiptap/extension-image": "3.35.1",
+    "@tiptap/extension-table": "3.35.1",
     "@tiptap/extension-text-align": "3.35.1",
     "@tiptap/pm": "3.35.1",
     "@tiptap/react": "3.35.1",
