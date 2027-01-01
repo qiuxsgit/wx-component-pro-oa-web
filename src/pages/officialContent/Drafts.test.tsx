@@ -6,7 +6,7 @@ vi.mock('../../lib/useRequest', () => ({ useRequest: () => [
   { status: 'success', data: { total: 4, items: [true, false, null, 'foreign'].map(current => ({
     restricted: current === 'foreign',
     active_job_id: current === null ? "123" : undefined,
-    media_id: current === null ? 'locked' : current ? 'primary' : 'old', platform_draft_id: current === null ? undefined : '12', platform_current: current, articles: [{ title: '同名文章', digest: '摘要' }],
+    media_id: current === null ? 'locked' : current ? 'primary' : 'old', platform_draft_id: current === null ? undefined : '12', platform_current: current, articles: [{ title: '同名文章', digest: '摘要' },{title:'被折叠的次篇'}],
   })) } }, vi.fn(),
 ] }))
 
@@ -25,4 +25,11 @@ it('标出同一平台稿的当前和历史微信草稿，仅内容管理员可�
   expect(html).toContain('查看任务')
   expect(html).toContain('原归属任务待核对')
   expect(list(false)).not.toContain('删除')
+})
+
+it('首行显示完整首篇，次条默认折叠',()=>{
+ const html=list(true)
+ expect(html).not.toContain('被折叠的次篇')
+ expect(html).toContain('全部展开')
+ expect(html).toContain('共 2 篇')
 })

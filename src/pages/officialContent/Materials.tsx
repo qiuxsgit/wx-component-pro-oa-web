@@ -10,27 +10,32 @@ import { ArticleDetail, CopyID } from './ArticleDetail'
 import { ContentList, contentDetail, useContentList } from './ContentList'
 import { ArticleGroups, ConfirmAction } from './ContentActions'
 
-const kinds = { image: '图片', video: '视频', voice: '语音', news: '历史图文' }
+const kinds = { image: '图片', voice: '音频', video: '视频', news: '历史图文' }
 const accepts = { image: '.jpg,.jpeg,.png,.bmp,.gif', video: '.mp4', voice: '.mp3,.amr,.wav,.wma' }
 type UploadKind = keyof typeof accepts
 
 export function Materials({ path, canManage, account }: { path: ApiPath; canManage: boolean; account: WeChatAccount }) {
   const [kind, setKind] = useState<MaterialType>('image')
   const [page, setPage] = useState(1)
+  const [query,setQuery]=useState('')
+  const [duration,setDuration]=useState<Record<string,string>>({})
   const [upload, setUpload] = useState(false)
   const [selected, setSelected] = useState<ContentItem>()
   const [remove, setRemove] = useState<ContentItem>()
-  const [result, reload] = useContentList<ContentItem>(contentQuery(`${path}/materials`, { type: kind }), path, 'materials', page)
+  const [result, reload] = useContentList<ContentItem>(contentQuery(`${path}/materials`, { type: kind, ...(query?{query}:{}) }), path, 'materials', page)
 
   return <>
-    <div className="oa-toolbar"><h2>素材库</h2>{canManage && kind !== 'news' && <Button type="primary" icon={<CloudUploadOutlined aria-hidden />} onClick={() => setUpload(true)}>上传{kinds[kind]}</Button>}</div>
-    <Segmented options={Object.entries(kinds).map(([value, label]) => ({ value: value as MaterialType, label }))}
-      value={kind} onChange={value => { setKind(value); setPage(1) }} />
+    <div className="lib-bar"><Segmented options={Object.entries(kinds).map(([value,label])=>({value:value as MaterialType,label:value===kind&&result.status==='success'?label+' '+result.data.total:label}))}
+      value={kind} onChange={value=>{setKind(value);setPage(1);setQuery('')}}/>
+      <Input.Search key={kind} style={{maxWidth:300,marginLeft:'auto'}} aria-label="搜索素材" allowClear placeholder={'搜索'+kinds[kind]+'名称'} onSearch={value=>{setQuery(value.trim());setPage(1)}}/>
+      {canManage&&kind!=='news'&&<Button type="primary" icon={<CloudUploadOutlined/>} onClick={()=>setUpload(true)}>上传{kinds[kind]}</Button>}
+    </div>
     <ContentList result={result} reload={reload} empty={`暂无${kinds[kind]}素材`} page={page} setPage={setPage}>{items =>
       kind === 'news' ? <ArticleGroups path={path} items={items} actions={item => <Button size="small" onClick={() => setSelected(item)}>查看</Button>} /> :
         kind === 'voice' ? <Table className="oa-voice-table" rowKey="media_id" size="small" pagination={false} dataSource={items} columns={[
           { title: '序号', width: 60, render: (_, __, i) => (page - 1) * 20 + i + 1 },
-          { title: '语音', dataIndex: 'name', render: (name?: string) => name || '未命名语音' },
+          { title:'音频名称',render:(_,item)=><Button type="link" icon={<PlayCircleOutlined/>} onClick={()=>setSelected(item)}>{item.name||'未命名音频'}</Button> },
+          {title:'时长',width:90,render:(_,item)=>duration[item.media_id??'']||'—'},
           { title: '素材 ID', dataIndex: 'media_id', render: value => <CopyID value={value} /> },
           { title: '更新时间', dataIndex: 'update_time', render: value => dateText(value) },
           { title: '操作', align: 'right', render: (_value, item) => <Space>
@@ -38,7 +43,7 @@ export function Materials({ path, canManage, account }: { path: ApiPath; canMana
             {canManage && <Button size="small" type="text" danger onClick={() => setRemove(item)}>删除</Button>}
           </Space> },
         ]} /> :
-          <div className="oa-media-grid">{items.map(item => <div className="oa-media-card" key={item.media_id}>
+          <div className={'oa-media-grid lib-assets '+kind}>{items.map(item => <div className="oa-media-card" key={item.media_id}>
             <button type="button" className="oa-media-preview" aria-label={`预览 ${item.name || kinds[kind]}`} onClick={() => setSelected(item)}>
               {kind === 'video' ? <VideoThumb url={materialURL(path, item.view_url)} /> : <ImageThumb url={materialURL(path, item.view_url)} />}
             </button>
@@ -51,7 +56,7 @@ export function Materials({ path, canManage, account }: { path: ApiPath; canMana
     {upload && kind !== 'news' && <MaterialUpload path={path} kind={kind} onClose={() => setUpload(false)} onDone={() => {
       setUpload(false); setPage(1); reload(); notifyContent(path, 'materials')
     }} />}
-    {selected && <MaterialPreview path={path} kind={kind} item={selected} onClose={() => setSelected(undefined)} account={account} />}
+    {selected && <MaterialPreview path={path} kind={kind} item={selected} onDuration={value=>setDuration(old=>({...old,[selected.media_id??'']:value}))} onClose={() => setSelected(undefined)} account={account} />}
     {remove && <ConfirmAction title={`删除${kinds[kind]}素材`} okText="删除素材" danger onClose={() => setRemove(undefined)}
       run={async () => {
         await api(contentQuery(`${path}/materials`, { type: kind, media_id: remove.media_id ?? '' }), { method: 'DELETE' })
@@ -79,6 +84,7 @@ function loadThumbnails() {
 
 function VideoThumb({ url }: { url?: string }) {
   const node = useRef<HTMLVideoElement>(null)
+  const [length,setLength]=useState(0)
   useEffect(() => {
     const video = node.current
     if (!video || !url) return
@@ -115,10 +121,15 @@ function VideoThumb({ url }: { url?: string }) {
       finish()
     }
   }, [url])
-  return <><video ref={node} muted preload="auto" playsInline aria-hidden /><span className="oa-play"><PlayCircleOutlined aria-hidden /></span></>
+  return <><video ref={node} onLoadedMetadata={e=>setLength(Math.round(e.currentTarget.duration))} muted preload="auto" playsInline aria-hidden /><span className="oa-play"><PlayCircleOutlined aria-hidden />{length>0&&Number.isFinite(length)&&<small>{Math.floor(length/60)}:{String(length%60).padStart(2,'0')}</small>}</span></>
 }
 
-function MaterialPreview({ path, kind, item, onClose, account }: {
+function pauseOnClose(media: HTMLMediaElement | null) {
+  if (media) return () => media.pause()
+}
+
+function MaterialPreview({ path, kind, item, onClose, account,onDuration }: {
+  onDuration:(value:string)=>void
   path: ApiPath; kind: MaterialType; item: ContentItem; onClose: () => void; account: WeChatAccount
 }) {
   const [result, retry] = useRequest<ContentItem>(kind === 'news' || kind === 'video' ? contentDetail(path, 'materials', item.media_id ?? '', { type: kind }) : null)
@@ -131,8 +142,8 @@ function MaterialPreview({ path, kind, item, onClose, account }: {
     {kind === 'news' ? result.status === 'error' ? <RequestError error={result.error} retry={retry} /> : <Loading /> : <>
       <div className="oa-media-full">
         {kind === 'image' && <ImageThumb url={fileURL} />}
-        {kind === 'video' && <video src={fileURL} controls playsInline preload="metadata" aria-label={item.name || '视频'} />}
-        {kind === 'voice' && <audio src={fileURL} controls aria-label={item.name || '语音'} />}
+        {kind === 'video' && <video ref={pauseOnClose} src={fileURL} controls playsInline preload="metadata" aria-label={item.name || '视频'} />}
+        {kind === 'voice' && <audio ref={pauseOnClose} src={fileURL} controls onLoadedMetadata={e=>{const seconds=Math.round(e.currentTarget.duration);if(Number.isFinite(seconds))onDuration(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'))}} aria-label={item.name || '语音'} />}
       </div>
       <dl className="oa-fields">
         <div><dt>素材 ID</dt><dd><CopyID value={item.media_id} /></dd></div>

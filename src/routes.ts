@@ -83,6 +83,8 @@ function businessQuery(page: OATarget['page'], search: string) {
   if (page === 'overview') {
     const view = unique('view')
     if (view === 'topics' || view === 'calendar') result.set('view', view)
+  } else if (page === 'content/drafts' && unique('view') === 'board') {
+    result.set('view', 'board')
   } else if (page === 'content/records') {
     const job = unique('job')
     if (job && positiveID(job)) result.set('job', job)
@@ -91,6 +93,8 @@ function businessQuery(page: OATarget['page'], search: string) {
     const media = unique('media_id')
     if (draft && positiveID(draft)) {
       result.set('draft_id', draft)
+      const article = unique('article_id')
+      if (article && /^[A-Za-z0-9_-]{1,128}$/.test(article)) result.set('article_id', article)
       const push = mcpPushRequest(params)
       if (push) {
         result.set('mcp_push', push.id)

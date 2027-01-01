@@ -373,3 +373,13 @@ it.each([
   expect(document.body.textContent).toContain(action === '发到手机' ? '发送手机预览' : '下一步，确认发布')
   expect(writes()).toEqual([])
 })
+
+it('文章库按稳定 ID 直达第三篇',async()=>{
+ await open('?draft_id=7&article_id=abc-13',{...draft,articles:[a,b,{...b,id:'abc-13',title:'丙'}]})
+ expect(title().value).toBe('丙')
+})
+it('已被移除的文章不会误开头条',async()=>{
+ await open('?draft_id=7&article_id=gone')
+ expect(title()).toBeNull()
+ expect(document.body.textContent).toContain('文章已移除')
+})

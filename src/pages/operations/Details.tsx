@@ -23,9 +23,7 @@ import '../officialContent/publishing.css'
 export function Details({
   target,
   accounts,
-  items,
   card,
-  open,
   close,
   manage,
   change,
@@ -47,18 +45,17 @@ export function Details({
   const account = accounts.find((a) => a.appid === appid)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
-  const [shared, retry] = useRequest<Topic>(topic ? `/topics/${topic.id}` : null, { workspace: tid, revision })
+  const [shared, retry] = useRequest<Topic>(topic ? `/topics/${topic.id}${appid?'?appid='+encodeURIComponent(appid):''}` : null, { workspace: tid, revision })
   const path = contentPath(tid, appid)
   const [detail, refresh] = useRequest<PlatformDraft | PublishJob>(
     job ? `${path}/publish-jobs/${job.id}` : draft ? platformDraftPath(path, draft.id) : null,
     { revision },
   )
-  const related = items.filter((c) => c.topic?.id === topic?.id && c.key !== card.key)
   async function start() {
     if (!plan || starting) return
     setStarting(true)
     try {
-      const result = await oaAPI<{ draft_id: string; appid: string }>(target, `/plans/${plan.id}/start`, {
+      const result = await oaAPI<{ draft_id: string; appid: string }>(target, `/plans/${plan.id}/start?appid=${encodeURIComponent(appid)}`, {
         method: 'POST',
       })
       await navigate(platformDraftEditorPath(contentPath(tid, result.appid), result.draft_id))
@@ -170,9 +167,9 @@ export function Details({
         {topic && (
           <section>
             <div className="op-line">
-              <h3>共享选题资料</h3>
+              <h3>选题资料</h3>
               {topic.can_manage && shared.status === 'success' && (
-                <Button onClick={() => manage(shared.data)}>编辑与分配</Button>
+                <Button onClick={() => manage(shared.data)}>编辑选题</Button>
               )}
             </div>
             {shared.status === 'loading' ? (
@@ -190,23 +187,6 @@ export function Details({
                 ))}
               </>
             )}
-          </section>
-        )}
-        {!!topic && related.length > 0 && (
-          <section>
-            <h3>同题其他公众号</h3>
-            {related.map((c) => (
-              <button className="op-ticket" key={c.key} onClick={() => open(c)}>
-                <span className="op-line">
-                  <AccountName account={accounts.find((a) => a.appid === c.appid)} />
-                  {c.label}
-                </span>
-                <strong>{c.title}</strong>
-                <small>
-                  {c.date || '待排期'} {c.time}
-                </small>
-              </button>
-            ))}
           </section>
         )}
       </div>

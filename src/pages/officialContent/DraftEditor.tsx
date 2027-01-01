@@ -78,9 +78,12 @@ export function OfficialDraftEditor({ workspace, appid }: { workspace: Workspace
   if (!platform && initialDraft && 'active_job_id' in initialDraft && initialDraft.active_job_id) {
     return gate(<RouteButton type="primary" to={`${contentPagePath(path, 'records')}?job=${initialDraft.active_job_id}`}>微信草稿已锁定，查看任务</RouteButton>)
   }
+  const articleID = draftID && search.get('article_id')
+  const match = articleID && initialDraft ? initialDraft.articles.findIndex(a => a.id === articleID) : undefined
+  if (match === -1) return gate(<Alert type="warning" showIcon title="文章已移除，请返回文章库重新选择" />)
   const capabilities = caps.status === 'success' ? caps.data : undefined
   return <DraftWorkspace key={`${path}/${editorKey}`} path={path} workspace={workspace} account={account.data} initialDraft={initialDraft}
-    initialIndex={typeof location.state?.activeIndex === 'number' ? location.state.activeIndex : 0} platform={platform}
+    initialIndex={match ?? (typeof location.state?.activeIndex === 'number' ? location.state.activeIndex : 0)} platform={platform}
     access={publishAccess(workspace, capabilities)} canPush={available} canAI={canManage && !!capabilities?.ai?.available} />
 }
 

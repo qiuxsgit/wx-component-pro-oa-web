@@ -11,7 +11,8 @@ import { ApiError, api, oaAPI } from './lib/api'
 import { loginPath } from './routes'
 
 vi.mock('./lib/api', async original => ({ ...await original<typeof import('./lib/api')>(), oaAPI: vi.fn(), api: vi.fn() }))
-vi.mock('./pages/officialContent/PlatformDrafts', () => ({ PlatformDrafts: () => <h1>平台草稿</h1> }))
+vi.mock('./pages/officialContent/PlatformDrafts', () => ({ PlatformDrafts: () => <h1>文章库</h1> }))
+vi.mock('./pages/operations/AccountBoard',()=>({AccountBoard:()=> <h1>单号创作看板</h1>}))
 vi.mock('./pages/officialContent/DraftEditor', () => ({ OfficialDraftEditor: () => <h1>图文编辑器</h1> }))
 vi.mock('./pages/officialMenu/MenuPage', () => ({ MenuPage: () => <h1>菜单</h1> }))
 vi.mock('./pages/officialContent/MassSettings', () => ({ MassSettings: () => <h1>群发设置</h1> }))
@@ -84,12 +85,12 @@ it('同账号从运营首页和侧栏切换栏目只核验一次，跨账号和�
       host.querySelector<HTMLAnchorElement>('#sidebar a[href$="/content/drafts"]')!.click()
       await vi.waitFor(() => expect(router.state.location.pathname).toBe(base + '/content/drafts'))
     })
-    expect(host.querySelector('h1')?.textContent).toBe('平台草稿')
+    expect(host.querySelector('h1')?.textContent).toBe('文章库')
     await act(async () => router.navigate(base + '/content/materials'))
     expect(host.querySelector('#sidebar [aria-current]')?.textContent).toBe('内容管理')
     expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('素材库')
     await act(async () => router.navigate(-1))
-    expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('平台草稿')
+    expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('文章库')
     await act(async () => router.navigate(1))
     expect(host.querySelector('.oa-section-nav [aria-current]')?.textContent).toBe('素材库')
     expect(vi.mocked(api).mock.calls.filter(([url]) => url.endsWith('/capabilities'))).toHaveLength(1)
@@ -322,7 +323,7 @@ it('空间交接恢复原栏目，零账号可进入，撤权清空', async () =
   }
 })
 
-it('账号页内可直达选题库和日历，登录恢复后保持栏目和当前账号', async () => {
+it('账号页内可直达创作看板和日历，登录恢复后保持栏目和当前账号', async () => {
   vi.mocked(oaAPI).mockImplementation(async (_, path) => path === '/context' ? operator : emptyOverview)
   loginPath({ tid: '10', appid: 'wx_a', page: 'overview' }, '?view=topics')
   const router = await open(base + '?oa_handoff=1')
@@ -330,9 +331,9 @@ it('账号页内可直达选题库和日历，登录恢复后保持栏目和当�
   const root = createRoot(host)
   try {
     await act(async () => root.render(<RouterProvider router={router} />))
-    expect(router.state.location.search).toBe('?view=topics')
+    await vi.waitFor(()=>expect(router.state.location.search).toBe('?view=board'))
     expect(host.textContent).toContain('创作看板')
-    expect(host.querySelector('nav [aria-current]')?.textContent).toBe('选题库')
+    expect(host.querySelector('nav [aria-current]')?.textContent).toBe('内容管理')
     expect(host.querySelector('nav a[href$="/mini-links"]')).not.toBeNull()
     await act(async () => host.querySelector<HTMLAnchorElement>('nav a[href$="?view=calendar"]')!.click())
     expect(router.state.location.pathname).toBe(base)

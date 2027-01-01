@@ -101,11 +101,12 @@ function Fields({ entries }: { entries: [string, ReactNode][] }) {
     <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 }
 
-export function ArticleDetail({ path, kind, item, job, onClose, actions, account }: {
+export function ArticleDetail({ path, kind, item, job, onClose, actions, account, initialIndex=0 }: {
+  initialIndex?: number
   path: ApiPath; kind: '历史图文' | '草稿' | '微信已发布' | '发布详情'
   item: ContentItem; job?: PublishJob; onClose: () => void; actions?: ReactNode; account: WeChatAccount
 }) {
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useState(initialIndex)
   const articles = item.articles ?? []
   const article = articles[index]
   function total(field: 'sent_count' | 'error_count') {

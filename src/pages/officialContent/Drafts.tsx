@@ -3,11 +3,12 @@ import { Alert, Button, Modal, Space, Tag } from 'antd'
 import { useState } from 'react'
 import { api, type ApiPath } from '../../lib/api'
 import type { WeChatAccount } from '../../lib/model'
-import { contentQuery, draftEditorPath, notifyContent, platformDraftEditorPath, type Draft } from '../../lib/officialContent'
+import { dateText, contentQuery, draftEditorPath, notifyContent, platformDraftEditorPath, type Draft } from '../../lib/officialContent'
 import { useRequest } from '../../lib/useRequest'
 import { Loading, RequestError } from '../../ui'
 import { ArticleDetail } from './ArticleDetail'
-import { ArticleGroups, ConfirmAction } from './ContentActions'
+import {ArticleCover,useArticleRows,visibleArticles} from './ArticleRows'
+import { ConfirmAction } from './ContentActions'
 import { ContentList, contentDetail, useContentList } from './ContentList'
 import { PublishDialog } from './PublishDialog'
 import { PhonePreview } from './MassSettings'
@@ -22,15 +23,26 @@ export function Drafts({ path, access, account, showRecords, initialIDs }: {
   const { canManage, canPublish, canMass, canPreview } = access
   const [ids, setIDs] = useState(initialIDs)
   const [page, setPage] = useState(1)
-  const [selection, setSelection] = useState<{ draft: Draft; action: DraftAction }>()
+  const [selection, setSelection] = useState<{ draft: Draft; action: DraftAction; index?:number }>()
   const [result, reload] = useContentList<Draft>(`${path}/drafts`, path, 'wechat-drafts', page)
+  const rows=useArticleRows(result.status==='success'?result.data.items.filter(x=>!x.restricted&&x.articles?.length>1).map(x=>x.media_id):[])
   return <>
-    <div className="oa-toolbar"><h2>微信草稿</h2><Button onClick={reload}>刷新</Button></div>
+    <div className="oa-toolbar"><span/><Button onClick={reload}>刷新</Button></div>
     {ids === null && <Alert type="warning" showIcon title="当前账号或权限无法使用这份名单，请核对后重新选择粉丝。"
       action={<Button onClick={() => setIDs(undefined)}>放弃名单</Button>} />}
     {!!ids?.length && <Alert type="info" showIcon title={`已选 ${ids.length} 位粉丝，请选择一组微信草稿。`} action={<Button onClick={() => setIDs(undefined)}>清空名单</Button>} />}
     <ContentList result={result} reload={reload} empty="暂无草稿" page={page} setPage={setPage}>{items =>
-      <ArticleGroups path={path} items={items} actions={draft => draft.restricted ? <Tag>原归属任务待核对</Tag> : <Space size={4} wrap>
+      <div className="lib-table"><table><thead><tr><th>序号</th><th>微信草稿 {rows.header}</th><th style={{width:132}}>更新时间</th><th style={{width:'34%'}}>操作</th></tr></thead><tbody>
+ {items.map((draft,j)=>{
+ const number=(page-1)*20+j+1
+ if(draft.restricted||!draft.articles?.length)return <tr key={draft.media_id}><td>{number}</td><td colSpan={3}>{draft.restricted?'原归属任务待核对':'微信未返回文章'}</td></tr>
+ return visibleArticles(draft.articles,rows.open.includes(draft.media_id)).map((article,index)=>
+ <tr key={draft.media_id+':'+index} className={index?'lib-child':''}><td>{index===0&&number}</td><td><div className="lib-article"><ArticleCover path={path} article={article}/><div className="lib-meta"><div>
+ {index>0&&<Tag>第 {index+1} 篇</Tag>}
+ <button className="lib-title" onClick={()=>setSelection({draft,index,action:'view'})}>{article.title||'未命名文章'}</button>
+ {index===0&&rows.button(draft.media_id,draft.articles.length)}</div><small>{article.author||article.digest}</small></div></div></td>
+ <td><time>{dateText(draft.update_time)}</time></td>
+ <td>{index>0?<Button size="small" onClick={()=>setSelection({draft,index,action:'view'})}>预览</Button>:<Space size={4} wrap>
         {draft.platform_draft_id && <Tag color={draft.platform_current ? 'processing' : undefined}>{draft.platform_current ? '当前关联' : '历史关联'}</Tag>}
         <Button size="small" onClick={() => setSelection({ draft, action: 'view' })}>查看</Button>
         {draft.platform_draft_id ? <Button size="small" href={platformDraftEditorPath(path, draft.platform_draft_id)} target="_blank" rel="noopener">打开平台稿</Button> : <>
@@ -43,15 +55,17 @@ export function Drafts({ path, access, account, showRecords, initialIDs }: {
             {ids !== null && (canPublish || canMass) && <Button size="small" type="primary" onClick={() => setSelection({ draft, action: 'publish' })}>{canPublish ? '发布' : '群发'}</Button>}
           </>}
         {canManage && !draft.active_job_id && <Button size="small" type="text" danger onClick={() => setSelection({ draft, action: 'delete' })}>删除</Button>}
-      </Space>} />}
+      </Space>}</td></tr>)
+ })}</tbody></table></div>}
     </ContentList>
     {selection?.action === 'copy' && <CopyDraftDialog path={path} id={selection.draft.media_id} legacy onClose={() => setSelection(undefined)} />}
-    {selection && selection.action !== 'copy' && <DraftDialog path={path} action={selection.action} mediaID={selection.draft.media_id} account={account} onClose={() => setSelection(undefined)} onDeleted={reload}
+    {selection && selection.action !== 'copy' && <DraftDialog initialIndex={selection.index} path={path} action={selection.action} mediaID={selection.draft.media_id} account={account} onClose={() => setSelection(undefined)} onDeleted={reload}
       access={access} initialIDs={ids ?? undefined} showRecords={showRecords} onResolve={canPublish ? () => setSelection({ ...selection, action: 'resolve' }) : undefined} />}
   </>
 }
 
-export function DraftDialog({ expected, planDate, onPreview, path, mediaID, action, account, onClose, onDeleted, showRecords, onResolve, access, initialIDs }: {
+export function DraftDialog({ initialIndex=0, expected, planDate, onPreview, path, mediaID, action, account, onClose, onDeleted, showRecords, onResolve, access, initialIDs }: {
+  initialIndex?:number
   expected?: { id: string; revision: string }; planDate?: string; onPreview?: () => void
   access: PublishAccess; initialIDs?: string[]
   path: ApiPath; mediaID: string; action: DraftAction; account: WeChatAccount; onClose: () => void; onDeleted?: () => void
@@ -66,7 +80,8 @@ export function DraftDialog({ expected, planDate, onPreview, path, mediaID, acti
     {result.status === 'loading' ? <Loading /> : <RequestError error={result.error} retry={retry} />}
   </Modal>
   const current = result.data
-  if (action === 'view') return <ArticleDetail path={path} kind="草稿" item={current} account={account} onClose={onClose} />
+  if (action === 'view' && (current.restricted||!current.articles[initialIndex]))return <Modal centered title="草稿已变更" open onCancel={onClose} footer={null}>请刷新草稿列表后重新选择。</Modal>
+  if (action === 'view') return <ArticleDetail initialIndex={initialIndex} path={path} kind="草稿" item={current} account={account} onClose={onClose} />
   if (current.active_job_id || (!expected && action !== 'delete' && current.platform_draft_id && !current.platform_current)) {
     return <Modal open centered title="微信草稿不可用" footer={null} onCancel={onClose}>
       {current.active_job_id ? <Button onClick={() => showRecords(current.active_job_id!)}>已锁定，查看任务</Button> : '历史关联稿不能发布，请核对平台稿。'}

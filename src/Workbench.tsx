@@ -4,7 +4,7 @@ import {
 } from '@ant-design/icons'
 import { Alert, Button, Dropdown, Spin, Typography } from 'antd'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation, useMatches, useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import { Link, Navigate, NavLink, Outlet, useLocation, useMatches, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { AccountIdentity, Brand, BrandProvider, FollowWeChat, useBrand } from './ui'
 import { WorkspaceCredits } from './WorkspaceCredits'
 import { ApiError, oaAPI, type Operator, type WorkspaceOperator } from './lib/api'
@@ -157,7 +157,7 @@ function AccountWorkspace({ target }: { target: Target }) {
       if (!canVisit(scope, next.page, appid)) next.page = 'overview'
       const to = next.page === 'overview'
         ? operationsPath({ tid: next.tid, page: operationsPage(search) }, appid)
-        : oaPath(next)
+        : oaPath(next) + (next.page === 'content/drafts' && new URLSearchParams(search).get('view') === 'board' ? '?view=board' : '')
       await navigate(to)
     } catch (error) {
       if (controller.signal.aborted) return
@@ -174,7 +174,7 @@ function AccountWorkspace({ target }: { target: Target }) {
   if (!result || result instanceof Error) return <OperatorStatus target={target} result={result} />
   const account = result.accounts.find(row => row.appid === target.appid)
   if (!account) return <Entry target={target}><Alert type="warning" showIcon title="当前公众号不可访问，请返回微信工作台。" /></Entry>
-  return <Outlet key={result.operator_id} context={{
+  return <Outlet key={target.appid + result.operator_id} context={{
     target, operator: result, account, switching, switchError, onSwitch: switchAccount,
     revision, refresh: () => setRevision(value => value + 1),
   } satisfies AccountContext} />
@@ -293,11 +293,11 @@ export function WorkbenchLayout() {
     <aside id="sidebar" hidden={collapsed}>
       <Brand />
       <nav aria-label="公众号导航">
-        {workspacePages.map(([page, label, Icon]) =>
+        {workspacePages.map(([page, label, Icon]) => page === 'workspace/topics' ? navLink('content/drafts') :
           <Link key={page} to={operationsPath({ tid: target.tid, page }, account.appid)}
             aria-current={activeView === page ? 'page' : undefined}><Icon />{label}</Link>)}
         <div className="nav-group-label">公众号运营</div>
-        {operationLinks.map(navLink)}
+        {operationLinks.filter(page => page !== 'content/drafts').map(navLink)}
         <div className="nav-group-label">开放接口</div>
         {toolLinks.map(navLink)}
       </nav>
@@ -324,6 +324,7 @@ export function Overview() {
   const { target, operator, revision, refresh } = useOutletContext<AccountContext>()
   const { search } = useLocation()
   const scope = JSON.stringify([operator.operator_id, operator.permissions, operator.accounts.map(a => a.appid)])
+  if (operationsPage(search) === 'workspace/topics' && target.page === 'overview') return <Navigate replace to={oaPath({ ...target, page: 'content/drafts' }) + '?view=board'} />
   return <OperationsWorkspace key={scope} target={{ tid: target.tid, page: operationsPage(search) }}
     operator={operator} accountId={target.appid} revision={revision} refresh={refresh} />
 }

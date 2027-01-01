@@ -120,8 +120,8 @@ export const contentPagePath = (path: ApiPath, view: View) => `${path}/${view}`
 const editorPath = (path: ApiPath) => path.replace(/\/content$/, '/editor')
 export const draftEditorPath = (path: ApiPath, mediaID?: string) =>
   `${editorPath(path)}${mediaID ? `?${new URLSearchParams({ media_id: mediaID })}` : ''}`
-export const platformDraftEditorPath = (path: ApiPath, id?: string) =>
-  `${editorPath(path)}${id ? `?${new URLSearchParams({ draft_id: id })}` : ''}`
+export const platformDraftEditorPath = (path: ApiPath, id?: string, articleID?: string) =>
+  `${editorPath(path)}${id ? `?${new URLSearchParams({ draft_id: id, ...(articleID ? { article_id: articleID } : {}) })}` : ''}`
 export const platformDraftPath = (path: ApiPath, id: string): ApiPath =>
   `${path}/platform-drafts/${encodeURIComponent(id)}`
 

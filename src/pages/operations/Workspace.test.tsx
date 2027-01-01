@@ -196,32 +196,29 @@ async function board(run: (host: HTMLDivElement) => Promise<void>, page = 'topic
   }
 }
 
-it('抽屉按同题切号加载，撤回仅提交本人取消勾选的未开稿分配', async () => {
-  let patch: unknown
+it('旧选题详情不显示其他号，单号编辑提交当前号', async () => {
+  let route = '',
+    plans: unknown
   vi.mocked(oaAPI).mockImplementation(async (_, path, options) => {
     if (path === '/context') return context
     if (path === '/overview') return data
-    if (options?.method === 'PATCH') patch = JSON.parse(String(options.body))
-    return { title: '日出', id: '1', version: '8', notes: '笔记', plans: data.plans, links: [] }
+    if (options?.method === 'PATCH') {
+      route = path
+      plans = JSON.parse(String(options.body)).plans
+    }
+    return { title: '日出', id: '1', version: '8', notes: '笔记', plans: [data.plans[1]], links: [] }
   })
-  vi.mocked(api).mockResolvedValue({ articles: [{ title: '路线' }] })
   await board(async (host) => {
     const card = host.querySelector<HTMLButtonElement>('[data-stage="选题池"] button.op-ticket')!
-    await act(async () => {
-      card.focus()
-      card.click()
-    })
-    expect(document.querySelector('.op-detail')?.textContent).toContain('笔记')
-    await act(async () => document.querySelector<HTMLButtonElement>('.op-detail .op-ticket')!.click())
-    expect(document.querySelector('.op-detail h1')?.textContent).toBe('路线')
-    expect(vi.mocked(api).mock.calls[0][0]).toBe('/tenants/42/authorizers/a/content/platform-drafts/5')
-    await act(async () => button('编辑与分配').click())
-    const checks = document.querySelectorAll<HTMLInputElement>('.op-form input[type=checkbox]')
-    expect(checks[0].disabled).toBe(true)
-    await act(async () => checks[1].click())
+    await act(async () => card.click())
+    expect(document.querySelector('.op-detail')?.textContent).not.toContain('同题其他公众号')
+    await act(async () => button('编辑选题').click())
+    const withdraw = document.querySelector<HTMLInputElement>('.op-form input[type=checkbox]')
+    expect(withdraw).toBeTruthy()
+    await act(async () => withdraw!.click())
     await act(async () => button('保存选题').click())
-    expect(patch).toMatchObject({ version: '8', plans: [{ id: '3', appid: 'b', withdraw: true }] })
-    expect(document.activeElement).toBe(card)
+    expect(route).toBe('/topics/1?appid=b')
+    expect(plans).toEqual([{ appid: 'b', id: '3', withdraw: true }])
   })
 })
 
@@ -273,7 +270,9 @@ it('从待排期用键盘为旧稿安排下月以后的计划日，沿用原稿 
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2032-02-29')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
     await act(async () => button('保存计划').click())
     expect(request).toEqual({ draft_id: '6', appid: 'a', date: '2032-02-29', version: '0' })
     expect(api).not.toHaveBeenCalled()
@@ -286,10 +285,15 @@ it('编辑器创建任务后刷新当前工作空间卡片', async () => {
     path === '/context' ? context : { ...data, jobs: published ? [job] : [] },
   )
   const channels = new Map<string, BroadcastChannel>()
-  vi.stubGlobal('BroadcastChannel', class {
-    constructor(name: string) { channels.set(name, this as unknown as BroadcastChannel) }
-    close() {}
-  })
+  vi.stubGlobal(
+    'BroadcastChannel',
+    class {
+      constructor(name: string) {
+        channels.set(name, this as unknown as BroadcastChannel)
+      }
+      close() {}
+    },
+  )
   await board(async (host) => {
     expect(host.querySelector('[data-stage="已定时"] button.op-ticket')).toBeNull()
     published = true
@@ -302,11 +306,12 @@ it('编辑器创建任务后刷新当前工作空间卡片', async () => {
 it('历史微信版本发布成功，较新版原稿保留计划和继续写入口', async () => {
   vi.mocked(oaAPI).mockImplementation(async (_, path) => {
     if (path === '/context') return context
-    if (path === '/overview') return {
-      ...data,
-      drafts: [{ ...data.drafts[0], job_id: undefined, title: '新版', synced: false }],
-      jobs: [{ ...job, status: 'succeeded', title: '历史版本' }],
-    }
+    if (path === '/overview')
+      return {
+        ...data,
+        drafts: [{ ...data.drafts[0], job_id: undefined, title: '新版', synced: false }],
+        jobs: [{ ...job, status: 'succeeded', title: '历史版本' }],
+      }
     return { plans: [], links: [] }
   })
   vi.mocked(api).mockResolvedValue({ articles: [{ title: '新版' }] })

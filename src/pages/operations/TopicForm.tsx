@@ -15,13 +15,15 @@ export function TopicForm({
   close,
   saved,
   write,
+  single = false,
 }: {
   target: WorkspaceTarget
   accounts: Account[]
   initial: TopicEdit
   close: () => void
   saved: () => void
-  write: (appid: string) => void
+  write?: (appid: string) => void
+  single?: boolean
 }) {
   const { topic, writing } = initial
   const [account, setAccount] = useState(initial.appid || (accounts.length === 1 ? accounts[0].appid : ''))
@@ -34,13 +36,15 @@ export function TopicForm({
     ),
   )
   const [error, setError] = useState('')
+  const [withdraw, setWithdraw] = useState(false)
+  const plan = single ? topic?.plans.find((p) => p.appid === initial.appid) : undefined
   const [busy, setBusy] = useState(false)
   const input = useRef<InputRef>(null)
   const alert = useRef<HTMLDivElement>(null)
   async function submit() {
     if (busy) return
     if (writing) {
-      if (account) write(account)
+      if (account) write?.(account)
       return
     }
     if (!title.trim()) {
@@ -53,21 +57,28 @@ export function TopicForm({
       if (old) return Object.hasOwn(dates, appid) ? [] : [{ appid, id: old.id, withdraw: true }]
       return Object.hasOwn(dates, appid) ? [{ appid, date: dates[appid] }] : []
     })
+    if (single && !topic && initial.appid) plans.push({ appid: initial.appid, date: dates[initial.appid] })
+    if (plan && withdraw) plans.push({ appid: plan.appid, id: plan.id, withdraw: true })
+    const current = single ? initial.appid : undefined
     setBusy(true)
     try {
-      await oaAPI(target, topic ? `/topics/${topic.id}` : '/topics', {
-        method: topic ? 'PATCH' : 'POST',
-        body: JSON.stringify({
-          title,
-          notes,
-          links: links
-            .split('\n')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          plans,
-          version: topic?.version,
-        }),
-      })
+      await oaAPI(
+        target,
+        `/topics${topic ? `/${topic.id}` : ''}${current ? '?appid=' + encodeURIComponent(current) : ''}`,
+        {
+          method: topic ? 'PATCH' : 'POST',
+          body: JSON.stringify({
+            title,
+            notes,
+            links: links
+              .split('\n')
+              .map((s) => s.trim())
+              .filter(Boolean),
+            plans,
+            version: topic?.version,
+          }),
+        },
+      )
       saved()
       close()
     } catch (e) {
@@ -81,7 +92,7 @@ export function TopicForm({
     <Modal
       centered
       open
-      title={writing ? '选择写作账号' : topic ? '编辑选题与分配' : '记选题'}
+      title={writing ? '选择写作账号' : topic ? '编辑选题' : '记选题'}
       afterOpenChange={(v) => {
         if (v) input.current?.focus()
       }}
@@ -123,40 +134,55 @@ export function TopicForm({
               参考链接（每行一条）
               <Input.TextArea rows={2} value={links} onChange={(e) => setLinks(e.target.value)} />
             </label>
-            {!!accounts.length && <b>分配公众号与计划日</b>}
-            {accounts.map((a) => {
-              const id = a.appid,
-                old = topic?.plans.find((p) => p.appid === id)
-              const checked = Object.hasOwn(dates, id)
-              return (
-                <div className="op-line" key={id}>
-                  <Checkbox
-                    disabled={!!old?.draft_id}
-                    checked={checked}
-                    onChange={(e) => {
-                      const next = { ...dates }
-                      if (e.target.checked) next[id] = old?.date ?? initial.date ?? ''
-                      else delete next[id]
-                      setDates(next)
-                    }}
-                  >
-                    <AccountName account={a} />
-                  </Checkbox>
-                  {checked &&
-                    (old ? (
-                      <span>{old.date || '待排期'}</span>
-                    ) : (
-                      <DatePicker
-                        aria-label={(a.name || id) + '计划日'}
-                        placeholder="选择计划日"
-                        style={{ width: 172 }}
-                        value={dates[id] ? dayjs(dates[id]) : null}
-                        onChange={(d) => setDates({ ...dates, [id]: d?.format(dayFormat) ?? '' })}
-                      />
-                    ))}
-                </div>
-              )
-            })}
+            {plan && !plan.draft_id && (
+              <Checkbox checked={withdraw} onChange={(e) => setWithdraw(e.target.checked)}>
+                撤回当前公众号的未开稿分配
+              </Checkbox>
+            )}
+            {single && !topic && initial.appid && (
+              <label>
+                计划日
+                <DatePicker
+                  value={dates[initial.appid] ? dayjs(dates[initial.appid]) : null}
+                  onChange={(d) => setDates({ [initial.appid!]: d?.format(dayFormat) ?? '' })}
+                />
+              </label>
+            )}
+            {!single && !!accounts.length && <b>公众号与计划日</b>}
+            {!single &&
+              accounts.map((a) => {
+                const id = a.appid,
+                  old = topic?.plans.find((p) => p.appid === id)
+                const checked = Object.hasOwn(dates, id)
+                return (
+                  <div className="op-line" key={id}>
+                    <Checkbox
+                      disabled={!!old?.draft_id || (!checked && Object.keys(dates).length > 0)}
+                      checked={checked}
+                      onChange={(e) => {
+                        const next = { ...dates }
+                        if (e.target.checked) next[id] = old?.date ?? initial.date ?? ''
+                        else delete next[id]
+                        setDates(next)
+                      }}
+                    >
+                      <AccountName account={a} />
+                    </Checkbox>
+                    {checked &&
+                      (old ? (
+                        <span>{old.date || '待排期'}</span>
+                      ) : (
+                        <DatePicker
+                          aria-label={(a.name || id) + '计划日'}
+                          placeholder="选择计划日"
+                          style={{ width: 172 }}
+                          value={dates[id] ? dayjs(dates[id]) : null}
+                          onChange={(d) => setDates({ ...dates, [id]: d?.format(dayFormat) ?? '' })}
+                        />
+                      ))}
+                  </div>
+                )
+              })}
           </>
         )}
         <div tabIndex={-1} ref={alert}>

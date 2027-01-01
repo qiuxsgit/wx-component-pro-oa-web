@@ -27,13 +27,14 @@ function render(page: Target['page'], canManageKeys = true) {
   </MemoryRouter>)
 }
 
-it('账号根页显示运营首页、选题库和日历，保留单号导航与完整空间 ID', () => {
+it('账号根页显示运营首页、内容管理和日历，保留单号导航与完整空间 ID', () => {
   const html = render('overview')
   expect(html).toContain('aria-label="收起侧栏"')
   expect(html).toContain('aria-label="切换公众号')
   expect(html).toContain('服务号')
   expect(html).toContain('运营首页')
-  expect(html).toContain('选题库')
+  expect(html).not.toContain('选题库')
+  expect(html).toContain('内容管理')
   expect(html).toContain('运营日历')
   expect(html).not.toContain('账号概览')
   expect(html.split('href="/tenants/9223372036854775807/authorizers/wx_a/access-keys"')).toHaveLength(2)

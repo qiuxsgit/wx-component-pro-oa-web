@@ -238,13 +238,14 @@ export function OperationsWorkspace({
           change={setChange}
           metrics={metrics}
           statsPanel={statsPanel}
-          manage={(topic: Topic) => setForm({ topic })}
+          manage={(topic: Topic) => setForm({ topic, appid:card.appid })}
         />
       )}
       {form && (
         <TopicForm
           target={target}
-          accounts={accounts}
+          accounts={form.topic && form.appid?[]:accounts}
+          single={!!form.topic && !!form.appid}
           initial={form}
           close={() => setForm(undefined)}
           saved={() => {
