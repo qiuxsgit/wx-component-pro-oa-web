@@ -1,5 +1,5 @@
 import { LeftOutlined, RightOutlined, PlusOutlined } from '@ant-design/icons'
-import { Button, Modal, Segmented } from 'antd'
+import { Button, DatePicker, Modal, Segmented } from 'antd'
 import dayjs from 'dayjs'
 import { Fragment, useState, type ReactNode } from 'react'
 import { api, ApiError, oaAPI } from '../../lib/api'
@@ -74,7 +74,8 @@ export function ChangeDate({
           </>
         ) : (
           <div className="op-line">
-            <input type="date" aria-label="计划日" value={date} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker aria-label="计划日" placeholder="选择计划日" style={{ width: 172 }}
+              value={date ? dayjs(date) : null} onChange={(d) => setDate(d?.format(dayFormat) ?? '')} />
             {plan?.date && <Button onClick={() => setDate('')}>清除计划日</Button>}
           </div>
         )}

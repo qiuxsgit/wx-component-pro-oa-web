@@ -80,7 +80,6 @@ button.op-event { display: block; width: 100%; border-radius: 5px; margin-top: 4
 .op-selected p { font-size: 13px; color: var(--muted); }
 .op-form { display: grid; gap: 12px; margin: 14px 0; }
 .op-form label > :is(input,textarea) { margin-top: 6px; }
-.op-form input[type=date] { padding: 5px 9px; border: 1px solid #d8dee9; border-radius: 6px; font: inherit; }
 .op-detail { overflow-wrap: anywhere; }
 .op-detail h1 { margin: 12px 0 19px; font-size: 21px; line-height: 1.45; }
 .op-detail p { white-space: pre-wrap; line-height: 1.8; }

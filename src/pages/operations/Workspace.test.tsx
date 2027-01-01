@@ -267,10 +267,13 @@ it('从待排期用键盘为旧稿安排下月以后的计划日，沿用原稿 
       old.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     const input = document.querySelector<HTMLInputElement>('input[aria-label="计划日"]')!
+    expect(input.type).toBe('text')
+    await act(async () => input.focus())
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2032-02-29')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
     await act(async () => button('保存计划').click())
     expect(request).toEqual({ draft_id: '6', appid: 'a', date: '2032-02-29', version: '0' })
     expect(api).not.toHaveBeenCalled()

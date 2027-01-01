@@ -1,7 +1,8 @@
-import { Alert, Checkbox, Input, Modal, Radio, type InputRef } from 'antd'
+import { Alert, Checkbox, DatePicker, Input, Modal, Radio, type InputRef } from 'antd'
+import dayjs from 'dayjs'
 import { useRef, useState } from 'react'
 import { errorText, oaAPI } from '../../lib/api'
-import type { Account, Topic } from '../../lib/operations'
+import { dayFormat, type Account, type Topic } from '../../lib/operations'
 import type { WorkspaceTarget } from '../../routes'
 import { AccountName } from './Workspace'
 
@@ -145,11 +146,12 @@ export function TopicForm({
                     (old ? (
                       <span>{old.date || '待排期'}</span>
                     ) : (
-                      <input
+                      <DatePicker
                         aria-label={(a.name || id) + '计划日'}
-                        type="date"
-                        value={dates[id]}
-                        onChange={(e) => setDates({ ...dates, [id]: e.target.value })}
+                        placeholder="选择计划日"
+                        style={{ width: 172 }}
+                        value={dates[id] ? dayjs(dates[id]) : null}
+                        onChange={(d) => setDates({ ...dates, [id]: d?.format(dayFormat) ?? '' })}
                       />
                     ))}
                 </div>
