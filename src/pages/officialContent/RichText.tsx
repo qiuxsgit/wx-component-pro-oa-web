@@ -29,6 +29,9 @@ import { AiSlashMenu, type SlashCommand } from './AiSlashMenu'
 import { aiHistoryPlugin, aiRewriteHighlightPlugin, highlightAiRewrite, type AiTarget } from './aiEditor'
 import { imageSlotPlugin } from './imageSlot'
 import { hasUnsupportedBody } from './draftEditing'
+import { ArticleHighlight, highlightArticle } from './articleHighlight'
+import { ArticleMarkdown, articleInputRules } from './articleMarkdown'
+import { useMarkdownPaste } from './MarkdownPaste'
 import { blockKeys, BlockAppearance, TextAppearance, type ArticleAppearance, type FormatKey } from './articleTypography'
 
 // Platform HTML stores column widths on cells and does not support colgroup.
@@ -58,6 +61,20 @@ const InlineImage = Image.extend({
     }
   },
 })
+
+function editorContent(html: string, path?: ApiPath) {
+  const clean = sanitizedArticle(html, path)
+  if (!clean.includes('<pre') || !clean.includes('<span')) return clean
+  // Tiptap drops standalone newlines between highlight spans. Decorations restore the colors.
+  const template = document.createElement('template')
+  template.innerHTML = clean
+  template.content.querySelectorAll('pre > code').forEach(code => {
+    if (!code.querySelector('span')) return
+    code.querySelectorAll('br').forEach(br => br.replaceWith('\n'))
+    code.replaceChildren(code.textContent)
+  })
+  return template.innerHTML
+}
 
 function sanitizePastedBody(html: string, path?: ApiPath) {
   const doc = new DOMParser().parseFromString(sanitizedArticle(html, path), 'text/html')
@@ -92,16 +109,19 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
   const [busy, setBusy] = useState(false)
   const [slash, setSlash] = useState<{ doc: Node; position: number }>()
   const unsupported = useMemo(() => hasUnsupportedBody(original, platform), [original, platform])
-  const content = useMemo(() => disabled || unsupported ? '' : sanitizedArticle(original, platform ? path : undefined),
+  const content = useMemo(() => disabled || unsupported ? '' : editorContent(original, platform ? path : undefined),
     [disabled, unsupported, original, platform, path])
+  const paste = useMarkdownPaste()
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false, defaultProtocol: 'https' },
+        codeBlock: { enableTabIndentation: true, tabSize: 4 },
         trailingNode: { notAfter: ['articleCard', 'blockquote'] } }),
-      TextAlign.configure({ types: ['heading', 'paragraph'] }), InlineImage, AiEditing,
+      TextAlign.configure({ types: ['heading', 'paragraph'] }), InlineImage, AiEditing, ArticleHighlight, ArticleMarkdown,
       ...(platform ? [BlockAppearance, TextAppearance, ArticleTable, TableRow, TableHeader, TableCell] : []),
       ...articleCardNodes.map(node => node.configure({ path: platform ? path : undefined })),
     ],
+    enableInputRules: articleInputRules,
     content,
     editable: !locked && !disabled && !unsupported,
     editorProps: {
@@ -109,6 +129,7 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
       scrollThreshold: { top: platform ? 96 : 64, bottom: 12, left: 0, right: 0 },
       scrollMargin: { top: platform ? 106 : 80, bottom: 32, left: 0, right: 0 },
       transformPastedHTML: markup => sanitizePastedBody(markup, platform ? path : undefined),
+      handlePaste: paste.handlePaste,
       handleClickOn(view, _pos, node, nodePos) {
         if (!node.attrs.card || !view.editable) return false
         view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, nodePos)))
@@ -132,7 +153,9 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
     onUpdate: ({ editor: current, transaction }) => {
       // A decoration-only transaction can trigger a trailing paragraph on open.
       if (!transaction.docChanged || disabled || unsupported) return
-      onChange(originalDoc.current?.eq(current.state.doc) ? original : current.isEmpty && !current.getHTML().includes('<table') ? '' : current.getHTML())
+      if (originalDoc.current?.eq(current.state.doc)) return onChange(original)
+      const body = current.getHTML()
+      onChange(current.isEmpty && !body.includes('<table') ? '' : highlightArticle(body))
     },
   })
   useEffect(() => {
@@ -314,6 +337,7 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
       <TableEdges editor={editor} />
       <QuickToolbar editor={editor} painter={painter} heading={headingTool} marks={marks} link={linkTool} clear={clear} more={more} />
     </>}
+    {paste.dialog(editor)}
     {dialog && <CardDialog editor={editor} workspaceID={workspaceID} profile={dialog === 'profile'} path={path} platform={platform}
       onClose={() => { setDialog(undefined); editor.commands.focus() }} />}
     <div className="oa-document">

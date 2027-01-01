@@ -32,6 +32,70 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function enter(editor: Editor, shiftKey = false) {
+  editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey, bubbles: true, cancelable: true }))
+}
+
+it.each(['lead', 'blockquote', 'callout'])('%s 中 Shift+Enter 换行，Enter 恢复正文，保存后能重开', async preset => {
+  const { editor, onChange } = await open(`<p data-oa-preset="${preset}">111</p>`)
+  act(() => {
+    editor!.commands.setTextSelection(4)
+    for (const line of ['22', '32423']) {
+      enter(editor!, true)
+      editor!.commands.insertContent(line)
+    }
+    enter(editor!)
+    editor!.commands.insertContent('正文')
+  })
+  const saved = onChange.mock.lastCall![0]
+  expect(saved).toBe(`<p data-oa-preset="${preset}">111<br>22<br>32423</p><p>正文</p>`)
+  dispose()
+  const reopened = await open(saved)
+  expect(reopened.editor!.getHTML()).toBe(saved)
+  expect(reopened.onChange).not.toHaveBeenCalled()
+})
+
+it('引言中间按 Enter 保留前半段的样式，后半段切回普通正文', async () => {
+  const { editor } = await open('<p data-oa-preset="lead" data-oa-accent="#247568" style="border-left: 4px solid #247568; padding: 13px 15px; background-color: #eef7f5">开头后文</p>')
+  act(() => {
+    editor!.commands.setTextSelection(3)
+    enter(editor!)
+  })
+  expect(editor!.state.doc.firstChild?.attrs.preset).toBe('lead')
+  expect(editor!.getHTML()).toContain('>开头</p><p>后文</p>')
+})
+
+it('空的引言按 Enter 直接恢复正文，不留下空色块', async () => {
+  const { editor } = await open('<p data-oa-preset="lead"></p>')
+  act(() => { enter(editor!) })
+  expect(editor!.getHTML()).toBe('<p></p>')
+})
+
+it('代码块内 Tab 缩进四个空格，Shift+Tab 撤回本行缩进', async () => {
+  const { editor } = await open('<pre><code class="language-java">main() {\n\n}</code></pre><p></p>')
+  const tab = (shiftKey = false) => act(() => {
+    editor!.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+  })
+  act(() => { editor!.commands.setTextSelection(10) })
+  tab()
+  expect(editor!.state.doc.firstChild?.textContent).toBe('main() {\n    \n}')
+  tab(true)
+  expect(editor!.state.doc.firstChild?.textContent).toBe('main() {\n\n}')
+})
+
+it('列表段落加号跟随光标上方，不占用左侧编号位置', async () => {
+  const { editor } = await open('<ol><li><p>编号</p></li></ol><p></p>')
+  const view = editor!.view
+  const rect = new DOMRect(120, 100, 0, 20)
+  vi.spyOn(view.dom.closest('.oa-rich-editor')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 400))
+  vi.spyOn(view.dom.querySelector('li p')!, 'getBoundingClientRect').mockReturnValue(rect)
+  vi.spyOn(view, 'coordsAtPos').mockReturnValue(rect)
+  act(() => { view.dom.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })) })
+  const bar = document.querySelector<HTMLElement>('[aria-label="段落快捷操作"]')!
+  expect(bar.style.left).toBe('120px')
+  expect(parseFloat(bar.style.top)).toBeLessThan(rect.top)
+})
+
 it('平台稿可编辑单元格，保存后保留表格样式和前后文并可重新打开', async () => {
   const original = '<p>开头</p>' + table + ending
   const { editor, onChange } = await open(original)

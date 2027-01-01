@@ -1,4 +1,5 @@
 import { safeExternalURL, type Article, type PlatformDraft } from '../../lib/officialContent'
+import { articleCodeLanguage } from './articleHighlight'
 import { inlineStyleAllowed } from './articleTypography'
 import { cardSelector, readCard } from '../../lib/articleCards'
 
@@ -64,6 +65,11 @@ export function hasUnsupportedBody(body?: string, platform = false) {
       !(platform && node.matches('table,thead,tbody,tr,td,th'))) return true
     const style = node.getAttribute('style')?.trim()
     if (!style) return false
+    const code = node.localName === 'span' && node.closest('pre > code')
+    if (code && articleCodeLanguage(code)) {
+      const color = /^color\s*:\s*([^;]+);?$/i.exec(style)
+      if (color && inlineStyleAllowed('span', 'color', color[1])) return false
+    }
     if (node.parentElement?.matches(cardSelector) && readCard(node.parentElement)?.kind === 'compact') return false
     // Check the saved declarations directly. CSSOM expands padding and borders differently across DOM implementations.
     if (platform) return style.split(';').some(declaration => {

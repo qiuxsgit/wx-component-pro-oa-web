@@ -71,20 +71,34 @@ export function QuickToolbar({ editor, painter, heading, marks, link, clear, mor
         left = (Math.min(...boxes.map(box => box.left)) + Math.max(...boxes.map(box => box.right))) / 2
         if (currentTable(editor.state)?.top === 0) top -= 19
       } else {
-        const block = view.nodeDOM(selection.$head.before()) as HTMLElement
-        const rect = block.getBoundingClientRect()
-        const caret = typeof Range.prototype.getClientRects === 'function' ? view.coordsAtPos(selection.head) : rect
+        const caret = typeof Range.prototype.getClientRects === 'function' ? view.coordsAtPos(selection.head)
+          : (view.nodeDOM(selection.$head.before()) as HTMLElement).getBoundingClientRect()
         top = caret.top
         bottom = caret.bottom
-        left = line ? rect.left - 17 : caret.left
+        left = caret.left
       }
-      const below = !line && top - height - 8 < sticky
+      const below = top - height - 8 < sticky
+      const y = below ? bottom + 8 : top - height - 8
+      if (line) {
+        // Keep the insert button clear of text on the adjacent line, including list items.
+        const row = document.elementsFromPoint?.(left, y + height / 2)
+          .find(el => view.dom.contains(el) && el.matches('p,li,pre,h1,h2,h3,h4,h5,h6'))
+        if (row) {
+          const range = document.createRange()
+          range.selectNodeContents(row)
+          for (const rect of range.getClientRects()) {
+            if (rect.top < y + height && rect.bottom > y && rect.left < left + width / 2) {
+              left = Math.max(left, rect.right + width / 2 + 4)
+            }
+          }
+        }
+      }
       bar.dataset.below = String(below)
       bar.style.visibility = bottom < sticky || top > window.innerHeight ? 'hidden' : ''
       const x = Math.min(bounds.width - width - 4, Math.max(4, left - bounds.left - width / 2))
       bar.style.left = x + 'px'
       bar.style.setProperty('--tip', Math.max(12, Math.min(width - 12, left - bounds.left - x)) + 'px')
-      bar.style.top = (line ? (top + bottom - height) / 2 : below ? bottom + 8 : top - height - 8) - bounds.top + 'px'
+      bar.style.top = y - bounds.top + 'px'
     }
     place()
     const observer = new ResizeObserver(place)

@@ -80,6 +80,20 @@ export const TextAppearance = Mark.create({
 
 export const BlockAppearance = Extension.create({
   name: 'oaBlockAppearance',
+  addKeyboardShortcuts() {
+    return {
+      Enter: ({ editor }) => {
+        const { selection: { $from, $to }, schema } = editor.state
+        if ($from.depth !== 1 || !$from.parent.attrs.preset || !$from.sameParent($to)) return false
+        const tr = editor.state.tr.deleteSelection()
+        const pos = tr.selection.from
+        if (tr.selection.$from.parent.content.size) tr.split(pos, 1, [{ type: schema.nodes.paragraph }])
+        else tr.setNodeMarkup(pos - 1, schema.nodes.paragraph)
+        editor.view.dispatch(tr.scrollIntoView())
+        return true
+      },
+    }
+  },
   addGlobalAttributes: () => [
     { types: ['paragraph', 'heading'], attributes: {
       ...styleAttributes(blockKeys),
