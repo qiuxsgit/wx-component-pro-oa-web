@@ -1,6 +1,8 @@
 import { BorderOutlined, DownOutlined, InfoCircleOutlined, RollbackOutlined } from '@ant-design/icons'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { Button, ColorPicker, Dropdown, Segmented } from 'antd'
+import { Button, Dropdown, Segmented } from 'antd'
+import { Palette } from './EditorPalette'
+import { ToolPopup } from './TableTools'
 import { useState } from 'react'
 import { borderKind, borders, defaultAccent, lineColor, presets, styleTransaction, type StyleAction } from './articlePresets'
 
@@ -24,20 +26,15 @@ export function PresetToolbar({ editor, locked }: { editor: Editor; locked?: boo
   function palette(background: boolean) {
     const key = background ? 'background' : channel
     const label = background ? '背景' : '配色'
-    return <ColorPicker disabled={disabled} placement="bottom" disabledAlpha format="hex" value={values[key]}
-      onOpenChange={open => { if (open && !background) setChannel('accent') }}
-      onChangeComplete={color => apply({ channel: key, value: color.toHexString() })}
-      panelRender={panel => <div className="oa-palette">
+    return <ToolPopup disabled={disabled} label={label} text={label}
+      icon={<span className="oa-color-swatch" style={{ background: background ? values.background : values.accent }} />}>
+      {close => <>
         {background ? <strong>背景颜色</strong> : <Segmented block size="small" value={channel} onChange={setChannel}
           options={(Object.keys(channels) as Channel[]).map(value => ({ value, label: channels[value] }))} />}
-        {panel}
-        <Button type="text" size="small" onClick={() => apply({ channel: key, value: null })}>{reset[key]}</Button>
-      </div>}>
-      <Button size="small" type="text" aria-label={label} disabled={disabled} onMouseDown={e => e.preventDefault()}>
-        <span className="oa-color-swatch" style={{ background: background ? values.background : values.accent }} />
-        {label}<DownOutlined />
-      </Button>
-    </ColorPicker>
+        <Palette key={key} current={values[key]} onApply={value => { apply({ channel: key, value }); close() }} />
+        <Button type="text" size="small" onClick={() => { apply({ channel: key, value: null }); close() }}>{reset[key]}</Button>
+      </>}
+    </ToolPopup>
   }
   return <div className="oa-tool-row oa-presets">
     <div>{(Object.keys(presets) as (keyof typeof presets)[]).map(preset =>

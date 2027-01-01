@@ -1,7 +1,9 @@
 import { AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined, BoldOutlined, ClearOutlined, FileImageOutlined, PictureOutlined, FontColorsOutlined, IdcardOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, RedoOutlined, UnderlineOutlined, UndoOutlined, UnorderedListOutlined, WechatOutlined } from '@ant-design/icons'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
-import { NodeSelection } from '@tiptap/pm/state'
+import { cellAround, CellSelection } from '@tiptap/pm/tables'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { previewArticle, readCard, type ArticleCard } from '../../lib/articleCards'
 import { CardDialog } from './CardDialog'
 import { articleCardNodes, canInsertCard } from './ArticleCardNode'
@@ -11,10 +13,16 @@ import { EditorContent, Extension, useEditor, useEditorState, type Editor } from
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
-import { Alert, Button, ColorPicker, Input, Modal, Select, Space, Tooltip } from 'antd'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Alert, Button, Input, Modal, Select, Tooltip } from 'antd'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorText, type ApiPath } from '../../lib/api'
 import { draftAssetURL, safeExternalURL, sanitizedArticle, uploadContentFile, uploadDraftAsset, wechatImage } from '../../lib/officialContent'
+import { QuickToolbar } from './QuickToolbar'
+import { useFormatPainter } from './useFormatPainter'
+import { CellAppearance, FontButton } from './EditorPalette'
+import { currentTable, updateCells } from './articleTable'
+import { InsertTable, TableEdges, TableTools } from './TableTools'
+import './editorTools.css'
 import { PresetToolbar } from './PresetToolbar'
 import { styleTransaction } from './articlePresets'
 import { AiSlashMenu, type SlashCommand } from './AiSlashMenu'
@@ -25,6 +33,16 @@ import { blockKeys, BlockAppearance, TextAppearance, type ArticleAppearance, typ
 
 // Platform HTML stores column widths on cells and does not support colgroup.
 const ArticleTable = Table.extend({
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), new Plugin({
+      props: { decorations({ doc, selection }) {
+        if (!selection.empty) return null
+        const cell = cellAround(selection.$from)
+        if (!cell) return null
+        return DecorationSet.create(doc, [Decoration.node(cell.pos, cell.pos + cell.nodeAfter!.nodeSize, { class: 'is-cell-caret' })])
+      } },
+    })]
+  },
   renderHTML: ({ HTMLAttributes }) => ['table', HTMLAttributes, ['tbody', 0]],
 }).configure({ View: null })
 
@@ -73,7 +91,9 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [slash, setSlash] = useState<{ doc: Node; position: number }>()
-  const unsupported = hasUnsupportedBody(original, platform)
+  const unsupported = useMemo(() => hasUnsupportedBody(original, platform), [original, platform])
+  const content = useMemo(() => disabled || unsupported ? '' : sanitizedArticle(original, platform ? path : undefined),
+    [disabled, unsupported, original, platform, path])
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false, defaultProtocol: 'https' },
@@ -82,7 +102,7 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
       ...(platform ? [BlockAppearance, TextAppearance, ArticleTable, TableRow, TableHeader, TableCell] : []),
       ...articleCardNodes.map(node => node.configure({ path: platform ? path : undefined })),
     ],
-    content: disabled || unsupported ? '' : sanitizedArticle(original, platform ? path : undefined),
+    content,
     editable: !locked && !disabled && !unsupported,
     editorProps: {
       attributes: { 'aria-label': '正文', role: 'textbox', 'aria-multiline': 'true', class: 'oa-rich-body' },
@@ -112,7 +132,7 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
     onUpdate: ({ editor: current, transaction }) => {
       // A decoration-only transaction can trigger a trailing paragraph on open.
       if (!transaction.docChanged || disabled || unsupported) return
-      onChange(originalDoc.current?.eq(current.state.doc) ? original : current.isEmpty ? '' : current.getHTML())
+      onChange(originalDoc.current?.eq(current.state.doc) ? original : current.isEmpty && !current.getHTML().includes('<table') ? '' : current.getHTML())
     },
   })
   useEffect(() => {
@@ -127,11 +147,13 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
   }, [editor, disabled, unsupported, onEditor])
   const selection = useEditorState({
     editor,
-    selector: ({ editor: active }) => {
+    selector: ({ editor: active, transactionNumber }) => {
       if (!active) return null
       const heading = [1, 2, 3, 4, 5, 6].find(level => active.isActive('heading', { level })) ?? 0
       const selected = active.state.selection
       return {
+        table: platform && !!currentTable(active.state), cell: selected.empty || selected instanceof CellSelection, from: selected.from, to: selected.to,
+        version: platform && active.isActive('table') ? transactionNumber : 0,
         card: selected instanceof NodeSelection ? selected.node.attrs.card as ArticleCard | undefined : undefined,
         allowMini: canInsertCard(active.state, false), allowProfile: canInsertCard(active.state, true),
         heading, count: Array.from(active.getText().trim()).length, bold: active.isActive('bold'),
@@ -142,6 +164,7 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
       }
     },
   })
+  const { painting, painter } = useFormatPainter(editor, platform && !locked && !unsupported && !disabled)
   if (!editor) return null
   if (unsupported || disabled) return <div className="oa-document oa-readonly">
     {heading}
@@ -184,9 +207,7 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
   function openAppearance() {
     if (!editor) return
     const block = editor.isActive('heading') ? editor.getAttributes('heading') : editor.getAttributes('paragraph')
-    const text = editor.getAttributes('oaTextAppearance')
     setAppearance({
-      fontFamily: text.fontFamily ?? block.fontFamily, fontSize: text.fontSize ?? block.fontSize, color: text.color ?? block.color,
       lineHeight: block.lineHeight, spacing: block.spacing, width: editor.getAttributes('image').width,
     })
     setTool('style')
@@ -197,15 +218,14 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
       onChange={value => setAppearance(previous => ({ ...previous, [key]: value || null }))} /></label>
   }
   async function applyTool() {
-    if (!editor) return
+    if (!editor || locked) return
     setError('')
     if (tool === 'style') {
-      const { color, fontFamily, fontSize, lineHeight, spacing, width } = appearance
+      const { lineHeight, spacing, width } = appearance
       const chain = editor.chain().focus()
       if (editor.isActive('image')) chain.updateAttributes('image', { width })
       else {
-        if (!editor.state.selection.empty) chain.setMark('oaTextAppearance', { color, fontFamily, fontSize })
-        const style = editor.state.selection.empty ? { color, fontFamily, fontSize, lineHeight, spacing } : { lineHeight, spacing }
+        const style = { lineHeight, spacing }
         chain.updateAttributes('paragraph', style).updateAttributes('heading', style)
       }
       chain.run()
@@ -241,43 +261,59 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
     } catch (cause) { setError(errorText(cause)) } finally { setBusy(false) }
   }
 
-  return <div className="oa-rich-editor" ref={focused} tabIndex={-1}>
-    <div className="oa-rich-toolbar" role="toolbar" aria-label="正文格式">
-      <div className="oa-tool-row">
-        <div>{button('撤销', <UndoOutlined aria-hidden />, () => editor.chain().focus().undo().run(), undefined, !selection?.undo)}
-          {button('重做', <RedoOutlined aria-hidden />, () => editor.chain().focus().redo().run(), undefined, !selection?.redo)}</div>
-        <div><Select variant="borderless" size="small" disabled={locked} aria-label="段落样式" value={selection?.heading ?? 0}
+  const history = <>{button('撤销', <UndoOutlined aria-hidden />, () => editor.chain().focus().undo().run(), undefined, !selection?.undo)}
+          {button('重做', <RedoOutlined aria-hidden />, () => editor.chain().focus().redo().run(), undefined, !selection?.redo)}</>
+  const headingTool = <><Select variant="borderless" size="small" disabled={locked} aria-label="段落样式" value={selection?.heading ?? 0}
           options={[{ label: '正文', value: 0 }, ...[1, 2, 3, 4, 5, 6].map(level => ({ label: `标题 ${level}`, value: level }))]}
           onChange={value => { if (value === 0) editor.chain().focus().setParagraph().run()
-            else editor.chain().focus().setHeading({ level: value as 1 | 2 | 3 | 4 | 5 | 6 }).run() }} />
-          {button('粗体', <BoldOutlined aria-hidden />, () => editor.chain().focus().toggleBold().run(), selection?.bold)}
+            else editor.chain().focus().setHeading({ level: value as 1 | 2 | 3 | 4 | 5 | 6 }).run() }} /></>
+  const marks = <>{button('粗体', <BoldOutlined aria-hidden />, () => editor.chain().focus().toggleBold().run(), selection?.bold)}
           {button('斜体', <ItalicOutlined aria-hidden />, () => editor.chain().focus().toggleItalic().run(), selection?.italic)}
-          {button('下划线', <UnderlineOutlined aria-hidden />, () => editor.chain().focus().toggleUnderline().run(), selection?.underline)}</div>
-        <div>{button('项目列表', <UnorderedListOutlined aria-hidden />, () => editor.chain().focus().toggleBulletList().run(), selection?.bullet)}
-          {button('编号列表', <OrderedListOutlined aria-hidden />, () => editor.chain().focus().toggleOrderedList().run(), selection?.ordered)}
-          {!platform && button('引用', <span className="oa-quote-icon">❝</span>, () => editor.chain().focus().toggleBlockquote().run(), selection?.quote)}</div>
-        <div>{button('左对齐', <AlignLeftOutlined aria-hidden />, () => editor.chain().focus().setTextAlign('left').run(), selection?.align === 'left')}
-          {button('居中', <AlignCenterOutlined aria-hidden />, () => editor.chain().focus().setTextAlign('center').run(), selection?.align === 'center')}
-          {button('右对齐', <AlignRightOutlined aria-hidden />, () => editor.chain().focus().setTextAlign('right').run(), selection?.align === 'right')}
-          {platform && button('正文样式', <FontColorsOutlined aria-hidden />, openAppearance)}</div>
-        <div>{button('链接', <LinkOutlined aria-hidden />, () => open('link'))}{button('图片', <FileImageOutlined aria-hidden />, () => open('image'))}
+          {button('下划线', <UnderlineOutlined aria-hidden />, () => editor.chain().focus().toggleUnderline().run(), selection?.underline)}</>
+  const lists = <>{button('项目列表', <UnorderedListOutlined aria-hidden />, () => editor.chain().focus().toggleBulletList().run(), selection?.bullet)}
+          {button('编号列表', <OrderedListOutlined aria-hidden />, () => editor.chain().focus().toggleOrderedList().run(), selection?.ordered)}</>
+  const align = <>{button('左对齐', <AlignLeftOutlined aria-hidden />, () => selection?.table ? updateCells(editor, { align: 'left' }) : editor.chain().focus().setTextAlign('left').run(), selection?.align === 'left')}
+          {button('居中', <AlignCenterOutlined aria-hidden />, () => selection?.table ? updateCells(editor, { align: 'center' }) : editor.chain().focus().setTextAlign('center').run(), selection?.align === 'center')}
+          {button('右对齐', <AlignRightOutlined aria-hidden />, () => selection?.table ? updateCells(editor, { align: 'right' }) : editor.chain().focus().setTextAlign('right').run(), selection?.align === 'right')}</>
+  const linkTool = <>{button('链接', <LinkOutlined aria-hidden />, () => open('link'))}</>
+  const inserts = <>{button('图片', <FileImageOutlined aria-hidden />, () => open('image'))}
+          {platform && <InsertTable editor={editor} disabled={locked} />}
           {button('小程序', <WechatOutlined aria-hidden />, () => setDialog('mini'), undefined, !selection?.allowMini)}
           {button('公众号', <IdcardOutlined aria-hidden />, () => setDialog('profile'), undefined, !selection?.allowProfile)}
-          {onQuickImage && button('快速配图', <PictureOutlined aria-hidden />, onQuickImage)}
-          {button('清除格式', <ClearOutlined aria-hidden />, () => {
+          {onQuickImage && button('快速配图', <PictureOutlined aria-hidden />, onQuickImage)}</>
+  const clear = <>{button('清除格式', <ClearOutlined aria-hidden />, () => {
             const chain = editor.chain().focus().unsetAllMarks().clearNodes().unsetTextAlign()
             if (platform) chain.resetAttributes('paragraph', [...blockKeys, 'preset', 'accent'])
               .resetAttributes('heading', [...blockKeys, 'preset', 'accent']).resetAttributes('image', 'width')
             chain.run()
-          })}</div>
+          })}</>
+  const more = <>
+    <div>{align}{lists}{history}</div>
+    <div>{inserts}</div>
+    <PresetToolbar editor={editor} locked={locked} />
+    <Button type="text" size="small" onMouseDown={e => e.preventDefault()} onClick={openAppearance}>段落间距</Button>
+  </>
+  return <div className="oa-rich-editor" data-paint={painting} ref={focused} tabIndex={-1}>
+    <div className="oa-rich-toolbar" role="toolbar" aria-label="正文格式">
+      <div className="oa-tool-row">
+        <div>{history}{platform && painter}</div>
+        <div>{headingTool}{marks}</div>
+        <div>{lists}{!platform && button('引用', <span className="oa-quote-icon">❝</span>, () => editor.chain().focus().toggleBlockquote().run(), selection?.quote)}</div>
+        <div>{align}{platform && (editor.isActive('image') ? button('图片宽度', <FontColorsOutlined aria-hidden />, openAppearance) :
+            <FontButton editor={editor} cells={selection?.table && selection.cell} disabled={locked} />)}</div>
+        <div>{linkTool}{inserts}{clear}</div>
       </div>
-      {platform && <PresetToolbar editor={editor} locked={locked} />}
+      {platform && (selection?.table ? <TableTools editor={editor} disabled={locked}><CellAppearance editor={editor} disabled={locked} /></TableTools> : <PresetToolbar editor={editor} locked={locked} />)}
       {selection?.card && !locked && <div className="oa-card-actions">
         <span>{selection.card.kind === 'profile' ? '公众号名片' : '小程序'} · {selection.card.name}</span>
         <Button type="link" size="small" onClick={() => setDialog(selection.card?.kind === 'profile' ? 'profile' : 'mini')}>编辑</Button>
         <Button type="text" danger size="small" onClick={() => editor.chain().focus().deleteSelection().run()}>删除</Button>
       </div>}
     </div>
+    {platform && !locked && !dialog && !tool && !slash && <>
+      <TableEdges editor={editor} />
+      <QuickToolbar editor={editor} painter={painter} heading={headingTool} marks={marks} link={linkTool} clear={clear} more={more} />
+    </>}
     {dialog && <CardDialog editor={editor} workspaceID={workspaceID} profile={dialog === 'profile'} path={path} platform={platform}
       onClose={() => { setDialog(undefined); editor.commands.focus() }} />}
     <div className="oa-document">
@@ -291,20 +327,11 @@ export function RichText({ heading, path, workspaceID, platform = false, html, o
     {slash && !locked && slash.doc === editor.state.doc && <AiSlashMenu
       anchor={() => editor.view.coordsAtPos(slash.position)} canContinue={!!onContinue} canImage={!!onQuickImage}
       onDismiss={() => setSlash(undefined)} onLiteral={() => runSlash('literal')} onCommand={runSlash} />}
-    {tool && <Modal open centered title={tool === 'style' ? '正文样式' : tool === 'link' ? '插入链接' : '上传正文图片'}
+    {tool && <Modal open centered title={tool === 'style' ? editor.isActive('image') ? '图片宽度' : '段落间距' : tool === 'link' ? '插入链接' : '上传正文图片'}
       okText={tool === 'style' ? '应用样式' : tool === 'link' ? '插入链接' : '上传并插入'}
       cancelText="取消" confirmLoading={busy} onOk={() => void applyTool()} onCancel={() => { if (!busy) setTool(undefined) }}>
       <div className="oa-form">
         {tool === 'style' ? editor.isActive('image') ? appearanceField('width', '图片宽度', ['100%', '80%', '60%', '40%']) : <>
-          <label>字体<Select aria-label="字体" value={appearance.fontFamily ?? ''}
-            options={[{ value: '', label: '默认' }, { value: 'serif', label: '衬线体' }, { value: 'sans-serif', label: '无衬线体' },
-              { value: 'KaiTi', label: '楷体' }, { value: 'monospace', label: '等宽体' }]}
-            onChange={fontFamily => setAppearance(previous => ({ ...previous, fontFamily: fontFamily || null }))} /></label>
-          {appearanceField('fontSize', '字号', ['12px', '14px', '15px', '16px', '17px', '18px', '20px', '24px'])}
-          <div><div>文字颜色</div><Space>
-            <ColorPicker value={appearance.color ?? '#202124'} onChange={color => setAppearance(previous => ({ ...previous, color: color.toHexString() }))} />
-            <Button size="small" onClick={() => setAppearance(previous => ({ ...previous, color: null }))}>恢复默认颜色</Button>
-          </Space></div>
           {appearanceField('lineHeight', '行距', ['1.25', '1.5', '1.75', '1.78', '1.85', '2'])}
           {appearanceField('spacing', '段距', ['0px', '8px', '12px', '16px', '24px'])}
         </> : tool === 'link' ? <label>链接地址<Input value={link} onChange={event => setLink(event.target.value)} onPressEnter={() => void applyTool()} /></label> :

@@ -194,8 +194,15 @@ export function sanitizedArticle(html = '', path?: ApiPath) {
   const clean = DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, ADD_TAGS: ['mp-miniprogram', 'mp-common-profile'],
     FORBID_TAGS: ['style', 'form', 'input', 'button'], RETURN_DOM_FRAGMENT: true })
   if (!clean) return ''
+  clean.querySelectorAll('[rowspan],[colspan]').forEach(node => {
+    for (const name of ['rowspan', 'colspan']) {
+      const span = node.getAttribute(name)
+      if (span !== null && (!node.matches('td,th') || !/^(?:[1-9]\d{0,2}|1000)$/.test(span))) node.removeAttribute(name)
+    }
+  })
   clean.querySelectorAll<HTMLElement>('[style]').forEach(node => {
     for (const property of Array.from(node.style)) {
+      if (property === 'vertical-align' && node.matches('td,th') && /^(top|middle|bottom)$/.test(node.style.verticalAlign)) continue
       // Removing the implicit border-image reset breaks serialization of the border shorthand.
       if (property.startsWith('border-image-') && node.style.border && node.style.borderImageSource === 'none') continue
       if (!/^(color|background-color|font-(size|style|weight|family)|text-(align|decoration)|line-height|letter-spacing|margin(-[a-z]+)?|padding(-[a-z]+)?|border(-block-start(-color|-style|-width)?|-[a-z]+|-(top|right|bottom|left)-(color|style|width))?|width|height|max-width)$/.test(property) ||

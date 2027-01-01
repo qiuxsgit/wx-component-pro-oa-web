@@ -14,7 +14,7 @@ const table = '<table style="width: 100%; font-size: 14px"><tbody><tr>' +
 const ending = '<blockquote><p>结语</p></blockquote>'
 let dispose: () => void
 
-async function open(html: string) {
+async function open(html: string, locked = false) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const host = document.body.appendChild(document.createElement('div'))
@@ -22,7 +22,7 @@ async function open(html: string) {
   dispose = () => { act(() => root.unmount()); host.remove() }
   let editor: Editor | null = null
   const onChange = vi.fn<(html: string) => void>()
-  await act(async () => root.render(<RichText platform heading={null} path={contentPath('1', 'wx_a')} workspaceID="1"
+  await act(async () => root.render(<RichText platform locked={locked} heading={null} path={contentPath('1', 'wx_a')} workspaceID="1"
     focused={createRef()} html={html} onEditor={value => { editor = value }} onChange={onChange} />))
   return { editor: editor as Editor | null, onChange }
 }
@@ -70,4 +70,83 @@ it('无法编辑的排版只预览，不把编辑器转换后的正文写回草�
   const { editor, onChange } = await open(table.replace('width: 52%', 'position: fixed') + ending)
   expect(editor).toBeNull()
   expect(onChange).not.toHaveBeenCalled()
+})
+
+it('跨行列与垂直对齐可回读，未编辑不回写', async () => {
+  const html = '<table><tr><th colspan="2" style="vertical-align: top">标题</th></tr>' +
+    '<tr><td rowspan="2" style="vertical-align: bottom">甲</td><td>乙</td></tr><tr><td>丙</td></tr></table><p>末尾</p>'
+  const { editor, onChange } = await open(html)
+  expect(editor?.isEditable).toBe(true)
+  expect(onChange).not.toHaveBeenCalled()
+  act(() => { editor!.commands.insertContent('改') })
+  const saved = onChange.mock.lastCall![0]
+  const doc = new DOMParser().parseFromString(saved, 'text/html')
+  expect(doc.querySelector<HTMLElement>('td[rowspan="2"]')?.style.verticalAlign).toBe('bottom')
+  expect(doc.querySelector<HTMLElement>('th[colspan="2"]')?.style.verticalAlign).toBe('top')
+  expect(hasUnsupportedBody(saved, true)).toBe(false)
+  expect(hasUnsupportedBody(html.replace('top', 'fixed'), true)).toBe(true)
+})
+
+it('表格工具替换第二行，多选、合并与普通格的操作互斥', async () => {
+  const { editor } = await open(table + ending)
+  const toolbar = () => document.querySelector('[aria-label="表格工具"]')!
+  expect(toolbar()).toBeTruthy()
+  expect(toolbar().querySelector('[aria-label="合并单元格"]')).toBeNull()
+  expect(toolbar().querySelector('[aria-label="拆分单元格"]')).toBeNull()
+  const { selectCells, tableAt } = await import('./articleTable')
+  act(() => selectCells(editor!, tableAt(editor!.state, 0), 0, 0, 0, 1))
+  expect(toolbar().querySelector('[aria-label="拆分单元格"]')).toBeNull()
+  act(() => toolbar().querySelector<HTMLButtonElement>('[aria-label="合并单元格"]')!.click())
+  expect(toolbar().querySelector('[aria-label="合并单元格"]')).toBeNull()
+  expect(toolbar().querySelector('[aria-label="拆分单元格"]')).toBeTruthy()
+  expect(editor?.getHTML()).toContain('colspan="2"')
+})
+
+it('格式刷支持连续和退出，锁定状态不提供写入操作', async () => {
+  const { editor } = await open('<p>内容</p>')
+  const painter = document.querySelector<HTMLButtonElement>('[aria-label="正文格式"] [aria-label="格式刷"]')!
+  expect(painter).toBeTruthy()
+  act(() => { painter.click(); painter.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })) })
+  expect(painter.getAttribute('aria-pressed')).toBe('true')
+  expect(painter.title).toContain('连续')
+  act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+  expect(painter.getAttribute('aria-pressed')).toBe('false')
+  expect(editor?.getText()).toBe('内容')
+  dispose()
+  await open('<p>锁定</p>', true)
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="格式刷"]')?.disabled).toBe(true)
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="插入表格"]')?.disabled).toBe(true)
+})
+
+it('选文、光标、单元格按场景显示浮条，取消后工具收起', async () => {
+  const { editor } = await open('<p>文字选择</p>' + table + ending)
+  const area = editor!.view.dom
+  const refresh = async () => act(async () => { area.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })) })
+  act(() => { editor!.commands.setTextSelection({ from: 1, to: 3 }) })
+  await refresh()
+  expect(document.querySelector('[aria-label="文字快捷操作"] [aria-label="格式刷"]')).toBeTruthy()
+  act(() => { editor!.commands.setTextSelection(2) })
+  await refresh()
+  expect(document.querySelector('[aria-label="插入与段落工具"]')).toBeTruthy()
+  expect(document.querySelector('[aria-label="文字快捷操作"]')).toBeNull()
+  act(() => { editor!.commands.setTextSelection(10) })
+  await refresh()
+  expect(document.querySelector('[aria-label="单元格快捷操作"] [aria-label="单元格字体"]')).toBeTruthy()
+  act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+  expect(document.querySelector('[aria-label="单元格快捷操作"]')).toBeNull()
+})
+
+it('空表格不会被当成空正文丢弃', async () => {
+  const { editor, onChange } = await open('')
+  const { insertTable } = await import('./articleTable')
+  act(() => insertTable(editor!, 3, 3))
+  expect(onChange.mock.lastCall![0]).toContain('<table')
+  expect(document.querySelector('[aria-label="表格工具"]')).toBeTruthy()
+})
+
+it('粘贴时只保留单元格上合法的行列跨度', async () => {
+  const { editor } = await open('<p>文字</p>')
+  const paste = editor!.view.props.transformPastedHTML!
+  const html = paste.call(editor!.view.props, '<p rowspan="3">内容</p><table><tr><td rowspan="-1" colspan="2.5">甲</td><td rowspan="0" colspan="2000">乙</td><td colspan="2">丙</td></tr></table>', editor!.view)
+  expect(html.match(/(?:row|col)span="[^"]*"/g)).toEqual(['colspan="2"'])
 })

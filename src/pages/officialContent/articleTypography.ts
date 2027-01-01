@@ -37,7 +37,7 @@ export function formatValue(key: FormatKey, value: string) {
     key === 'color' || key === 'background' ? /^#[\da-f]{3}(?:[\da-f]{3})?$|^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i.test(trimmed) :
     key === 'lineHeight' ? /^(?:[1-3](?:\.\d{1,2})?|[1-8]\dpx)$/i.test(trimmed) :
     key === 'spacing' ? /^(?:\d|[1-4]\d|50)px$/i.test(trimmed) :
-    /^(?:\d{1,2}|100)%$/i.test(trimmed)
+    /^(?:\d{1,2}(?:\.\d{1,2})?|100)%$/i.test(trimmed)
   return valid ? trimmed : null
 }
 
@@ -45,6 +45,7 @@ export function inlineStyleAllowed(tag: string, name: string, value: string) {
   const key = (Object.keys(styleNames) as FormatKey[]).find(candidate => styleNames[candidate] === name)
   if (tag === 'img') return key === 'width' && !!formatValue(key, value)
   if (tag === 'table' || tag === 'td' || tag === 'th') {
+    if (name === 'vertical-align') return tag !== 'table' && /^(top|middle|bottom)$/.test(value)
     if (name === 'text-align') return tag !== 'table' && /^(left|center|right)$/.test(value)
     return !!key && tableKeys.some(item => item === key) && !!formatValue(key, value)
   }
@@ -94,6 +95,22 @@ export const BlockAppearance = Extension.create({
       },
     } },
     { types: ['image'], attributes: styleAttributes(['width']) },
+    { types: ['tableCell', 'tableHeader'], attributes: {
+      parts: {
+        default: null,
+        parseHTML: el => {
+          const widths = el.dataset.oaWidths?.split(',')
+          return widths && widths.length === Number(el.getAttribute('colspan')) &&
+            widths.every(w => Number(w) > 0 && formatValue('width', w + '%')) ? widths.join(',') : null
+        },
+        renderHTML: attrs => attrs.parts ? { 'data-oa-widths': attrs.parts } : {},
+      },
+      verticalAlign: {
+        default: null,
+        parseHTML: el => inlineStyleAllowed(el.localName, 'vertical-align', el.style.verticalAlign) ? el.style.verticalAlign : null,
+        renderHTML: attrs => attrs.verticalAlign ? { style: 'vertical-align: ' + attrs.verticalAlign } : {},
+      },
+    } },
     { types: ['table', 'tableCell', 'tableHeader'], attributes: styleAttributes(tableKeys) },
   ],
 })
